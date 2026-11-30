@@ -12,7 +12,10 @@
 namespace Walsgit\Feeder;
 
 use Flarum\Extend;
+use Illuminate\Console\Scheduling\Event;
+use Walsgit\Feeder\Console\FetchFeedsCommand;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
+use Walsgit\Feeder\Pipeline\FeedSchedule;
 use Walsgit\Feeder\Providers\FeederServiceProvider;
 
 return [
@@ -35,5 +38,14 @@ return [
         ->default('status', FeedItem::STATUS_PENDING),
 
     (new Extend\Settings())
-        ->default('walsgit-feeder.excerpt_length', FeedProcessor::DEFAULT_EXCERPT_LENGTH),
+        ->default('walsgit-feeder.excerpt_length', FeedProcessor::DEFAULT_EXCERPT_LENGTH)
+        ->default('walsgit-feeder.max_items_per_run', FeedProcessor::DEFAULT_MAX_ITEMS_PER_RUN)
+        ->default('walsgit-feeder.default_interval_minutes', FeedSchedule::DEFAULT_INTERVAL_MINUTES),
+
+    // Needs the host cron: * * * * * php flarum schedule:run
+    (new Extend\Console())
+        ->command(FetchFeedsCommand::class)
+        ->schedule(FetchFeedsCommand::class, function (Event $event): void {
+            $event->everyFiveMinutes()->withoutOverlapping();
+        }),
 ];

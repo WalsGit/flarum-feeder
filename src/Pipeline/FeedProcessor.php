@@ -40,6 +40,7 @@ use Walsgit\Feeder\Publisher\PublisherRegistry;
 class FeedProcessor
 {
     public const DEFAULT_EXCERPT_LENGTH = 500;
+    public const DEFAULT_MAX_ITEMS_PER_RUN = 20;
     public const TITLE_MAX_LENGTH = 80; // Flarum's discussion title limit
 
     public function __construct(
@@ -50,6 +51,7 @@ class FeedProcessor
         private readonly Dispatcher $events,
         private readonly SettingsRepositoryInterface $settings,
         private readonly TranslatorInterface $translator,
+        private readonly FeedSchedule $schedule,
     ) {
     }
 
@@ -82,8 +84,6 @@ class FeedProcessor
             }
 
             $items = $this->parser->parse((string) $fetched->body, $feed->url);
-            $feed->etag = $fetched->etag;
-            $feed->last_modified = $fetched->lastModified;
         } catch (Throwable $e) {
             $result->error = $e->getMessage();
             $this->recordError($feed, $result->error);
@@ -91,11 +91,22 @@ class FeedProcessor
             return $result;
         }
 
-        foreach ($this->newItems($feed, $items) as $item) {
+        $new = $this->newItems($feed, $items);
+        $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
+        $max = $max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN;
+        $result->remaining = max(0, count($new) - $max);
+
+        foreach (array_slice($new, 0, $max) as $item) {
             $this->processItem($feed, $item, $result);
         }
 
-        $this->recordSuccess($feed);
+        // With items left over, keep the old validators: a 304 next time would hide them.
+        if ($result->remaining === 0) {
+            $feed->etag = $fetched->etag;
+            $feed->last_modified = $fetched->lastModified;
+        }
+
+        $this->recordSuccess($feed, $result->remaining > 0);
 
         return $result;
     }
@@ -249,19 +260,27 @@ class FeedProcessor
         );
     }
 
-    private function recordSuccess(Feed $feed): void
+    private function recordSuccess(Feed $feed, bool $hasRemaining = false): void
     {
-        $feed->last_fetched_at = Carbon::now();
         $feed->last_error = null;
         $feed->error_count = 0;
-        $feed->save();
+        $this->recordRun($feed, $hasRemaining);
     }
 
     private function recordError(Feed $feed, string $error): void
     {
-        $feed->last_fetched_at = Carbon::now();
         $feed->last_error = mb_substr($error, 0, 2000);
         $feed->error_count++;
+        $this->recordRun($feed);
+    }
+
+    /**
+     * Saves the run time and plans the next one (soon if items were left over).
+     */
+    private function recordRun(Feed $feed, bool $soon = false): void
+    {
+        $feed->last_fetched_at = Carbon::now();
+        $feed->next_fetch_at = Carbon::now()->addMinutes($soon ? FeedSchedule::MIN_INTERVAL_MINUTES : $this->schedule->intervalMinutes($feed));
         $feed->save();
     }
 }

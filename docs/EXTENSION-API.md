@@ -141,6 +141,9 @@ Fired after a successful publication and after the item row was updated.
 ## Configuration
 
 - Flarum setting `walsgit-feeder.excerpt_length` (default `500`): excerpt length in characters.
+- Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later).
+- Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
+- Runs are started by `php flarum feeder:fetch` (scheduled every 5 minutes; needs the `php flarum schedule:run` cron). With a queue configured, each feed runs in its own `Job\FetchFeedJob`.
 - Items of a run are processed oldest first. A listener that throws marks only that item as `failed`.
 
 ## Publishers
