@@ -1,0 +1,204 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Parser;
+
+use DateTimeImmutable;
+use DateTimeInterface;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriResolver;
+use Laminas\Feed\Reader\Entry\EntryInterface;
+use Laminas\Feed\Reader\Feed\FeedInterface;
+use Laminas\Feed\Reader\Reader;
+use Throwable;
+use Walsgit\Feeder\Data\FeedItemData;
+
+/**
+ * Parses RSS 2.0, RSS 1.0 and Atom documents into normalized FeedItemData.
+ *
+ * Only parses a string: downloading is the FeedFetcher's job, never the library's.
+ * Laminas refuses documents with a DOCTYPE, so XML entities (XXE) cannot be used.
+ */
+class FeedParser
+{
+    public const MAX_TITLE_LENGTH = 255;
+    public const MAX_URL_LENGTH = 2048;
+
+    /**
+     * @param string $feedUrl used to resolve relative links
+     *
+     * @return list<FeedItemData> entries without a guid nor a usable link are skipped
+     *
+     * @throws FeedParseException
+     */
+    public function parse(string $xml, string $feedUrl): array
+    {
+        try {
+            $feed = Reader::importString($xml);
+        } catch (Throwable $e) {
+            throw new FeedParseException('Not a valid RSS or Atom feed: '.$e->getMessage(), 0, $e);
+        }
+
+        if (! $feed instanceof FeedInterface) {
+            throw new FeedParseException('Not a valid RSS or Atom feed');
+        }
+
+        $items = [];
+
+        foreach ($feed as $entry) {
+            /** @var EntryInterface $entry */
+            $item = $this->normalize($entry, $feedUrl);
+
+            if ($item !== null) {
+                $items[] = $item;
+            }
+        }
+
+        return $items;
+    }
+
+    private function normalize(EntryInterface $entry, string $feedUrl): ?FeedItemData
+    {
+        $url = $this->safeUrl($this->read(fn () => $entry->getLink()), $feedUrl);
+        $rawId = $this->read(fn () => $entry->getId());
+        $rawLink = $this->read(fn () => $entry->getLink());
+        $guid = $this->plainText($rawId);
+
+        // Laminas falls back to the link, then to the title, when there is no id.
+        // A title is not a stable key, and a link is normalized below.
+        if ($rawId === $rawLink || $rawId === $this->read(fn () => $entry->getTitle())) {
+            $guid = '';
+        }
+
+        // The guid is the duplicate key: fall back to the link, skip the entry if there is neither.
+        if ($guid === '') {
+            if ($url === null) {
+                return null;
+            }
+
+            $guid = $this->normalizeUrl($url);
+        }
+
+        $title = $this->truncate($this->plainText($this->read(fn () => $entry->getTitle())), self::MAX_TITLE_LENGTH);
+        $content = $this->html($this->read(fn () => $entry->getContent()));
+        $summary = $this->html($this->read(fn () => $entry->getDescription()));
+
+        $author = $this->read(fn () => $entry->getAuthor());
+        $author = is_array($author) ? $this->plainText($author['name'] ?? $author['email'] ?? null) : '';
+
+        $enclosure = $this->read(fn () => $entry->getEnclosure());
+        $imageUrl = null;
+
+        if (is_object($enclosure) && str_starts_with((string) ($enclosure->type ?? ''), 'image/')) {
+            $imageUrl = $this->safeUrl($enclosure->url ?? null, $feedUrl);
+        }
+
+        $categories = [];
+        $collection = $this->read(fn () => $entry->getCategories());
+
+        if (is_object($collection) && method_exists($collection, 'getValues')) {
+            foreach ($collection->getValues() as $category) {
+                $category = $this->plainText($category);
+
+                if ($category !== '') {
+                    $categories[] = $category;
+                }
+            }
+        }
+
+        return new FeedItemData(
+            guid: $guid,
+            guidHash: hash('sha256', $guid),
+            url: $url,
+            title: $title,
+            author: $author !== '' ? $this->truncate($author, 255) : null,
+            contentHtml: $content,
+            summaryHtml: $summary,
+            imageUrl: $imageUrl,
+            categories: array_values(array_unique($categories)),
+            publishedAt: $this->date($this->read(fn () => $entry->getDateCreated())),
+            updatedAt: $this->date($this->read(fn () => $entry->getDateModified())),
+            contentHash: hash('sha256', $title."\n".($content ?? $summary ?? '')),
+        );
+    }
+
+    /**
+     * Laminas getters may throw on malformed values (dates...): a broken field is treated as missing.
+     */
+    private function read(callable $getter): mixed
+    {
+        try {
+            return $getter();
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Absolute http(s) URL, or null. Relative links are resolved against the feed URL.
+     */
+    private function safeUrl(mixed $url, string $base): ?string
+    {
+        if (! is_string($url) || trim($url) === '') {
+            return null;
+        }
+
+        try {
+            $uri = UriResolver::resolve(new Uri($base), new Uri(trim($url)));
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (! in_array(strtolower($uri->getScheme()), ['http', 'https'], true) || $uri->getHost() === '') {
+            return null;
+        }
+
+        $url = (string) $uri;
+
+        return strlen($url) <= self::MAX_URL_LENGTH ? $url : null;
+    }
+
+    /**
+     * Lowercase scheme and host, no fragment: the same article gets the same key.
+     */
+    private function normalizeUrl(string $url): string
+    {
+        $uri = new Uri($url);
+
+        return (string) $uri->withScheme(strtolower($uri->getScheme()))->withHost(strtolower($uri->getHost()))->withFragment('');
+    }
+
+    private function plainText(mixed $value): string
+    {
+        if (! is_string($value)) {
+            return '';
+        }
+
+        $text = html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $text));
+    }
+
+    private function html(mixed $value): ?string
+    {
+        return is_string($value) && trim($value) !== '' ? $value : null;
+    }
+
+    private function truncate(string $text, int $length): string
+    {
+        return mb_strlen($text) > $length ? rtrim(mb_substr($text, 0, $length - 1)).'…' : $text;
+    }
+
+    private function date(mixed $date): ?DateTimeImmutable
+    {
+        return $date instanceof DateTimeInterface ? DateTimeImmutable::createFromInterface($date) : null;
+    }
+}

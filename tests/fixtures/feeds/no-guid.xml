@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>No guid</title>
+    <link>https://example.com/</link>
+    <description>Items without guid</description>
+    <item>
+      <title>Link only</title>
+      <link>HTTPS://EXAMPLE.COM/Posts/Only#top</link>
+    </item>
+    <item>
+      <title>Nothing to identify me</title>
+      <description>No guid, no link</description>
+    </item>
+  </channel>
+</rss>
