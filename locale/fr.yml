@@ -2,6 +2,59 @@ walsgit-feeder:
   admin:
     description: Importez des flux RSS et Atom sous forme de discussions.
 
+    feeds:
+      heading: Flux
+      cron_help: "Les flux sont récupérés toutes les 5 minutes par le planificateur de Flarum : le serveur doit avoir la tâche cron <code>* * * * * php flarum schedule:run</code>."
+      add_button: Ajouter un flux
+      empty: Aucun flux pour le moment.
+      feed_column: Flux
+      status_column: État
+      items_column: Articles
+      ok: OK
+      disabled: Désactivé
+      error: "{count, plural, one {# erreur d'affilée} other {# erreurs d'affilée}}"
+      failed_items: "{count} en échec"
+      last_fetched: "Récupéré {time}"
+      never_fetched: Jamais récupéré
+      fetch_button: Récupérer maintenant
+      fetch_done: Le flux a été récupéré.
+      fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
+      edit_button: Modifier
+      delete_button: Supprimer
+      delete_confirmation: "Supprimer le flux « {title} » ? Les discussions déjà créées sont conservées."
+
+    edit_feed:
+      create_title: Ajouter un flux
+      edit_title: Modifier le flux
+      url_label: URL du flux (RSS ou Atom)
+      title_label: Nom
+      title_help: Affiché seulement dans cette liste. Laissez vide pour afficher l'URL.
+      author_label: Auteur
+      author_help: Pseudo du membre qui publie les discussions. Ses permissions s'appliquent (tags, approbation…).
+      author_not_found: "Aucun membre nommé « {username} »."
+      tags_label: Tags
+      tags_help: Tags donnés à chaque discussion. L'auteur doit avoir le droit d'y lancer des discussions.
+      no_tags_warning: Sans tag, les discussions seront très probablement refusées tant que l'extension Tags est active.
+      publisher_label: Publier comme
+      interval_label: Intervalle de récupération (minutes)
+      interval_help: Laissez vide pour utiliser l'intervalle par défaut réglé plus bas (minimum 5).
+      full_content_label: Importer le contenu complet
+      full_content_help: Désactivé, chaque discussion contient un extrait et un lien vers la source.
+      full_content_warning: Republier des articles entiers peut enfreindre le droit d'auteur ou les conditions d'utilisation du site source. N'activez cette option que pour des sources qui vous appartiennent ou qui l'autorisent.
+      enabled_label: Activé
+      submit_button: Enregistrer
+
+    publishers:
+      discussion: Une discussion par article
+
+    settings:
+      excerpt_length_label: Longueur de l'extrait (caractères)
+      excerpt_length_help: Longueur de l'extrait importé quand un flux n'importe pas le contenu complet.
+      default_interval_label: Intervalle de récupération par défaut (minutes)
+      default_interval_help: Utilisé par les flux sans intervalle propre. Minimum 5.
+      max_items_label: Articles par flux et par passage
+      max_items_help: Les nouveaux articles au-delà de cette limite sont publiés au passage suivant, 5 minutes plus tard.
+
   # Texte inséré dans le contenu importé (dans la langue par défaut du forum).
   lib:
     source_link: "Source : {link}"

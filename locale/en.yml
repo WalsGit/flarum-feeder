@@ -2,6 +2,59 @@ walsgit-feeder:
   admin:
     description: Import RSS and Atom feeds as discussions.
 
+    feeds:
+      heading: Feeds
+      cron_help: "Feeds are fetched every 5 minutes by Flarum's scheduler: the server needs the cron job <code>* * * * * php flarum schedule:run</code>."
+      add_button: Add a feed
+      empty: No feed yet.
+      feed_column: Feed
+      status_column: Status
+      items_column: Items
+      ok: OK
+      disabled: Disabled
+      error: "{count, plural, one {# error in a row} other {# errors in a row}}"
+      failed_items: "{count} failed"
+      last_fetched: "Last fetched {time}"
+      never_fetched: Never fetched
+      fetch_button: Fetch now
+      fetch_done: The feed was fetched.
+      fetch_failed: "The feed could not be fetched: {error}"
+      edit_button: Edit
+      delete_button: Delete
+      delete_confirmation: "Delete the feed \"{title}\"? The discussions already created are kept."
+
+    edit_feed:
+      create_title: Add a feed
+      edit_title: Edit the feed
+      url_label: Feed URL (RSS or Atom)
+      title_label: Name
+      title_help: Only shown in this list. Leave empty to show the URL.
+      author_label: Author
+      author_help: Username of the member who posts the discussions. Their permissions apply (tags, approval…).
+      author_not_found: "No member named \"{username}\"."
+      tags_label: Tags
+      tags_help: Tags given to each discussion. The author must be allowed to start discussions in them.
+      no_tags_warning: Without a tag, the discussions will most likely be refused while the Tags extension is enabled.
+      publisher_label: Publish as
+      interval_label: Fetch interval (minutes)
+      interval_help: Leave empty to use the default interval set below (minimum 5).
+      full_content_label: Import the full content
+      full_content_help: Off, each discussion gets an excerpt and a link to the source.
+      full_content_warning: Republishing whole articles may breach the source site's copyright or terms of use. Only enable this for sources you own or that allow it.
+      enabled_label: Enabled
+      submit_button: Save
+
+    publishers:
+      discussion: One discussion per item
+
+    settings:
+      excerpt_length_label: Excerpt length (characters)
+      excerpt_length_help: Length of the excerpt imported when a feed does not import the full content.
+      default_interval_label: Default fetch interval (minutes)
+      default_interval_help: Used by feeds without their own interval. Minimum 5.
+      max_items_label: Items per feed and per run
+      max_items_help: New items beyond this limit are published at the next run, 5 minutes later.
+
   # Text inserted in imported content (in the forum's default language).
   lib:
     source_link: "Source: {link}"

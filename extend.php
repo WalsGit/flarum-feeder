@@ -11,12 +11,16 @@
 
 namespace Walsgit\Feeder;
 
+use Flarum\Api\Context;
+use Flarum\Api\Resource\ForumResource;
+use Flarum\Api\Schema;
 use Flarum\Extend;
 use Illuminate\Console\Scheduling\Event;
 use Walsgit\Feeder\Api\FeedResource;
 use Walsgit\Feeder\Console\FetchFeedsCommand;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
 use Walsgit\Feeder\Pipeline\FeedSchedule;
+use Walsgit\Feeder\Publisher\PublisherRegistry;
 use Walsgit\Feeder\Providers\FeederServiceProvider;
 
 return [
@@ -27,6 +31,14 @@ return [
 
     // Admin-only API: /api/walsgit-feeder-feeds
     new Extend\ApiResource(FeedResource::class),
+
+    // The publisher keys, for the admin feed form only.
+    (new Extend\ApiResource(ForumResource::class))
+        ->fields(fn () => [
+            Schema\Arr::make('walsgitFeederPublishers')
+                ->visible(fn ($forum, Context $context) => $context->getActor()->isAdmin())
+                ->get(fn () => resolve(PublisherRegistry::class)->keys()),
+        ]),
 
     (new Extend\ServiceProvider())
         ->register(FeederServiceProvider::class),
