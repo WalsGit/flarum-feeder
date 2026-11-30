@@ -161,7 +161,10 @@ class FeedApiTest extends TestCase
 
         $feed = Feed::query()->findOrFail(1);
         $this->assertFalse($feed->is_enabled);
-        $this->assertSame(['other' => ['kept' => true], 'test' => ['mode' => 'discussions']], $feed->settings);
+        // MySQL's JSON type does not keep key order.
+        $settings = $feed->settings ?? [];
+        ksort($settings);
+        $this->assertSame(['other' => ['kept' => true], 'test' => ['mode' => 'discussions']], $settings);
     }
 
     public function test_delete_removes_the_feed(): void
