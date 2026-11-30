@@ -13,6 +13,7 @@ namespace Walsgit\Feeder;
 
 use Flarum\Extend;
 use Illuminate\Console\Scheduling\Event;
+use Walsgit\Feeder\Api\FeedResource;
 use Walsgit\Feeder\Console\FetchFeedsCommand;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
 use Walsgit\Feeder\Pipeline\FeedSchedule;
@@ -23,6 +24,9 @@ return [
         ->js(__DIR__.'/js/dist/admin.js')
         ->css(__DIR__.'/less/admin.less'),
     new Extend\Locales(__DIR__.'/locale'),
+
+    // Admin-only API: /api/walsgit-feeder-feeds
+    new Extend\ApiResource(FeedResource::class),
 
     (new Extend\ServiceProvider())
         ->register(FeederServiceProvider::class),

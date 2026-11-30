@@ -200,7 +200,16 @@ Register a validator for your namespace:
 
 The validator implements `Settings\SettingsValidator`: `validate(array $settings, Feed $feed): array` receives the namespace's array and the feed, returns the cleaned array, and throws `Flarum\Foundation\ValidationException` on invalid input. Unknown keys inside the namespace should be rejected (whitelist).
 
-The `settings` attribute is exposed on the feed API resource to admins only.
+The `settings` attribute is exposed on the feed API resource, which is admin-only. On save, each namespace sent replaces the stored one after validation; namespaces not sent are kept.
+
+## Admin API
+
+JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint:
+
+- `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}`.
+- `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed.
+- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled`, `fullContent`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, required on create).
+- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `createdAt`.
 
 ## Admin feed form (ItemList)
 

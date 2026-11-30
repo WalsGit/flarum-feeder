@@ -1,0 +1,187 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Tests\integration\api;
+
+use Flarum\Testing\integration\RetrievesAuthorizedUsers;
+use Flarum\Testing\integration\TestCase;
+use Flarum\User\User;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\ResponseInterface;
+use Walsgit\Feeder\Extend\Feeder;
+use Walsgit\Feeder\Feed;
+use Walsgit\Feeder\FeedItem;
+use Walsgit\Feeder\Http\FeedFetcher;
+
+class FeedApiTest extends TestCase
+{
+    use RetrievesAuthorizedUsers;
+
+    private const FEED_URL = 'https://93.184.215.14/feed.xml';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->extension('flarum-tags', 'walsgit-feeder');
+        $this->extend((new Feeder())->settings('test', TestSettingsValidator::class));
+
+        $this->setting('flarum-tags.min_primary_tags', '0');
+        $this->setting('flarum-tags.max_primary_tags', '1');
+        $this->setting('flarum-tags.min_secondary_tags', '0');
+        $this->setting('flarum-tags.max_secondary_tags', '3');
+
+        $this->prepareDatabase([
+            User::class => [$this->normalUser()],
+            'tags' => [
+                ['id' => 1, 'name' => 'News', 'slug' => 'news', 'position' => 0],
+            ],
+            Feed::class => [
+                ['id' => 1, 'url' => self::FEED_URL, 'user_id' => 2, 'tag_ids' => '[1]', 'publisher' => 'discussion', 'is_enabled' => true, 'full_content' => false, 'error_count' => 0, 'settings' => json_encode(['other' => ['kept' => true]])],
+            ],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     * @param array<string, mixed> $relationships
+     */
+    private function sendFeed(string $method, string $path, array $attributes, array $relationships = [], int $as = 1): ResponseInterface
+    {
+        return $this->send($this->request($method, $path, [
+            'authenticatedAs' => $as,
+            'json' => ['data' => array_filter([
+                'type' => 'walsgit-feeder-feeds',
+                'id' => str_contains($path, '/1') ? '1' : null,
+                'attributes' => $attributes,
+                'relationships' => $relationships,
+            ])],
+        ]));
+    }
+
+    private function author(int $id = 2): array
+    {
+        return ['user' => ['data' => ['type' => 'users', 'id' => (string) $id]]];
+    }
+
+    public function test_only_admins_can_use_the_api(): void
+    {
+        $this->assertSame(403, $this->send($this->request('GET', '/api/walsgit-feeder-feeds'))->getStatusCode());
+        $this->assertSame(403, $this->send($this->request('GET', '/api/walsgit-feeder-feeds', ['authenticatedAs' => 2]))->getStatusCode());
+        $this->assertSame(403, $this->sendFeed('POST', '/api/walsgit-feeder-feeds', ['url' => self::FEED_URL], $this->author(), 2)->getStatusCode());
+        $this->assertSame(403, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 2]))->getStatusCode());
+        $this->assertSame(403, $this->send($this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 2]))->getStatusCode());
+
+        $response = $this->send($this->request('GET', '/api/walsgit-feeder-feeds', ['authenticatedAs' => 1]));
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertCount(1, json_decode((string) $response->getBody(), true)['data']);
+    }
+
+    public function test_admin_creates_a_feed(): void
+    {
+        $response = $this->sendFeed('POST', '/api/walsgit-feeder-feeds', [
+            'url' => 'https://example.com/rss',
+            'title' => 'Example',
+            'tagIds' => [1],
+            'intervalMinutes' => 30,
+            'fullContent' => true,
+            'settings' => ['test' => ['mode' => 'posts']],
+        ], $this->author());
+
+        $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+
+        $data = json_decode((string) $response->getBody(), true)['data'];
+        $feed = Feed::query()->findOrFail($data['id']);
+
+        $this->assertSame('https://example.com/rss', $feed->url);
+        $this->assertSame([1], $feed->tag_ids);
+        $this->assertSame(30, $feed->interval_minutes);
+        $this->assertTrue($feed->full_content);
+        $this->assertTrue($feed->is_enabled);
+        $this->assertSame('discussion', $feed->publisher);
+        $this->assertSame(2, $feed->user_id);
+        $this->assertSame(['test' => ['mode' => 'posts']], $feed->settings);
+        $this->assertSame(0, $data['attributes']['itemCount']);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function invalidFeeds(): array
+    {
+        return [
+            'not http' => [['url' => 'ftp://example.com/rss']],
+            'not a url' => [['url' => 'example']],
+            'interval too short' => [['url' => 'https://example.com/rss', 'intervalMinutes' => 1]],
+            'unknown publisher' => [['url' => 'https://example.com/rss', 'publisher' => 'nope']],
+            'unknown tag' => [['url' => 'https://example.com/rss', 'tagIds' => [999]]],
+            'tags not a list' => [['url' => 'https://example.com/rss', 'tagIds' => ['a' => 1]]],
+            'unknown settings namespace' => [['url' => 'https://example.com/rss', 'settings' => ['pro' => ['mode' => 'posts']]]],
+            'settings refused by their validator' => [['url' => 'https://example.com/rss', 'settings' => ['test' => ['mode' => 'x', 'extra' => 1]]]],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    #[DataProvider('invalidFeeds')]
+    public function test_invalid_feeds_are_rejected(array $attributes): void
+    {
+        $response = $this->sendFeed('POST', '/api/walsgit-feeder-feeds', $attributes, $this->author());
+
+        $this->assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(1, Feed::query()->count());
+    }
+
+    public function test_an_author_is_required(): void
+    {
+        $this->assertSame(422, $this->sendFeed('POST', '/api/walsgit-feeder-feeds', ['url' => 'https://example.com/rss'])->getStatusCode());
+    }
+
+    public function test_update_keeps_the_settings_of_other_namespaces(): void
+    {
+        $response = $this->sendFeed('PATCH', '/api/walsgit-feeder-feeds/1', [
+            'isEnabled' => false,
+            'settings' => ['test' => ['mode' => 'discussions']],
+        ]);
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+
+        $feed = Feed::query()->findOrFail(1);
+        $this->assertFalse($feed->is_enabled);
+        $this->assertSame(['other' => ['kept' => true], 'test' => ['mode' => 'discussions']], $feed->settings);
+    }
+
+    public function test_delete_removes_the_feed(): void
+    {
+        $this->assertSame(204, $this->send($this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1]))->getStatusCode());
+        $this->assertNull(Feed::query()->find(1));
+    }
+
+    public function test_fetch_now_runs_the_feed(): void
+    {
+        $this->app();
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler([
+            new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml')),
+        ]))]);
+        $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher($client));
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(3, FeedItem::query()->where('feed_id', 1)->where('status', 'published')->count(), (string) Feed::query()->find(1)?->last_error.' '.FeedItem::query()->value('error'));
+        $this->assertSame(3, json_decode((string) $response->getBody(), true)['data']['attributes']['itemCount']);
+    }
+}
