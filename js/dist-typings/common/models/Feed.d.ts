@@ -1,0 +1,22 @@
+import Model from 'flarum/common/Model';
+import type User from 'flarum/common/models/User';
+/**
+ * A feed, as served by the admin-only `walsgit-feeder-feeds` API resource.
+ */
+export default class Feed extends Model {
+    url(): string;
+    title(): string | null;
+    tagIds(): number[] | null;
+    publisher(): string;
+    isEnabled(): boolean;
+    fullContent(): boolean;
+    intervalMinutes(): number | null;
+    settings(): Record<string, Record<string, unknown>>;
+    lastFetchedAt(): Date | null | undefined;
+    nextFetchAt(): Date | null | undefined;
+    lastError(): string | null;
+    errorCount(): number;
+    itemCount(): number;
+    failedItemCount(): number;
+    user(): false | User;
+}
