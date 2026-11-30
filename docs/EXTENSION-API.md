@@ -64,6 +64,24 @@ What a publisher will publish. Built by the free extension from the feed and the
 | `actor` | `User` | The feed's author. Permission checks run as this user. |
 | `meta` | `array` | Free-form, namespaced keys (`pro.*`), for data passed between listeners and the publisher. Not persisted. |
 
+## Models
+
+Events and publishers receive these Eloquent models. Read them freely; write only through the documented helpers (for example `setSetting()`), never add columns to their tables.
+
+### `Feed` (draft)
+
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
+
+- `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
+- `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
+
+### `FeedItem` (draft)
+
+Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `created_at`.
+
+- `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`.
+- A unique index on `(feed_id, guid_hash)` guarantees an entry is imported at most once per feed.
+
 ## Events
 
 All in `Walsgit\Feeder\Event`. Listen with Flarum's `Extend\Event`:
