@@ -65,7 +65,13 @@ class ContentConverter
 
         // "@" were replaced by a placeholder in text and attributes (see sanitize()), so the
         // escaping below never touches link destinations and cannot be undone by the converter.
-        $markdown = str_replace(self::AT_PLACEHOLDER, '\\@', trim($converter->convert($clean)));
+        // The backslashes the converter left before each placeholder are counted: the "@" must
+        // end up after an odd number of them (escaped), whatever context it came from.
+        $markdown = (string) preg_replace_callback(
+            '/(\\\\*)\x{E000}/u',
+            fn (array $m) => $m[1].(strlen($m[1]) % 2 === 0 ? '\\' : '').'@',
+            trim($converter->convert($clean))
+        );
 
         return mb_strlen($markdown) > self::MAX_MARKDOWN_LENGTH ? mb_substr($markdown, 0, self::MAX_MARKDOWN_LENGTH).'…' : $markdown;
     }
