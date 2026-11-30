@@ -17,7 +17,6 @@ use GuzzleHttp\Psr7\UriResolver;
 use GuzzleHttp\RequestOptions;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\UriInterface;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -112,11 +111,11 @@ final class FeedFetcher
                 $body = (string) $response->getBody();
 
                 if (strlen($body) > self::MAX_BYTES) {
-                    throw new RuntimeException('Feed too large');
+                    throw new FeedFetchException('Feed too large');
                 }
 
                 if (trim($body) === '') {
-                    throw new RuntimeException('Empty response');
+                    throw new FeedFetchException('Empty response');
                 }
 
                 return new FetchResult(
@@ -125,9 +124,14 @@ final class FeedFetcher
                     $response->getHeaderLine('Last-Modified') ?: null,
                 );
             }
-        } catch (FeedFetchException $e) {
-            throw $e;
         } catch (Throwable $e) {
+            // Our own errors may come wrapped by Guzzle (thrown from its callbacks).
+            for ($previous = $e; $previous !== null; $previous = $previous->getPrevious()) {
+                if ($previous instanceof FeedFetchException) {
+                    throw $previous;
+                }
+            }
+
             // Refused target, network error, timeout, too large...: one clear message for the feed log.
             throw new FeedFetchException($e->getMessage(), 0, $e);
         }
@@ -146,7 +150,7 @@ final class FeedFetcher
         $remaining = $deadline - microtime(true);
 
         if ($remaining <= 0) {
-            throw new RuntimeException('Timeout reached');
+            throw new FeedFetchException('Timeout reached');
         }
 
         $headers = [
@@ -178,19 +182,19 @@ final class FeedFetcher
                 }
 
                 if (! $this->isSuccess($response)) {
-                    throw new RuntimeException("HTTP error $status");
+                    throw new FeedFetchException("HTTP error $status");
                 }
 
                 $length = $response->getHeaderLine('Content-Length');
 
                 if (ctype_digit($length) && (int) $length > self::MAX_BYTES) {
-                    throw new RuntimeException('Feed too large');
+                    throw new FeedFetchException('Feed too large');
                 }
             },
             // Protects against a missing or wrong Content-Length.
             RequestOptions::PROGRESS => function (int|float $total, int|float $downloaded) {
                 if ($downloaded > self::MAX_BYTES) {
-                    throw new RuntimeException('Feed too large');
+                    throw new FeedFetchException('Feed too large');
                 }
             },
         ];
@@ -227,24 +231,24 @@ final class FeedFetcher
         $scheme = strtolower($uri->getScheme());
 
         if (! in_array($scheme, ['http', 'https'], true)) {
-            throw new RuntimeException('Unsupported scheme');
+            throw new FeedFetchException('Unsupported scheme');
         }
 
         if ($uri->getUserInfo() !== '') {
-            throw new RuntimeException('Credentials in URL are not allowed');
+            throw new FeedFetchException('Credentials in URL are not allowed');
         }
 
         // IPv6 literals come wrapped in brackets.
         $host = trim($uri->getHost(), '[]');
 
         if ($host === '') {
-            throw new RuntimeException('Missing host');
+            throw new FeedFetchException('Missing host');
         }
 
         $port = $uri->getPort() ?? ($scheme === 'https' ? 443 : 80);
 
         if (! in_array($port, self::ALLOWED_PORTS, true)) {
-            throw new RuntimeException('Port not allowed');
+            throw new FeedFetchException('Port not allowed');
         }
 
         // IP literal: nothing to resolve.
@@ -257,7 +261,7 @@ final class FeedFetcher
         $ips = $this->resolveHost($host);
 
         if ($ips === []) {
-            throw new RuntimeException('Host could not be resolved');
+            throw new FeedFetchException('Host could not be resolved');
         }
 
         $this->assertPublicIps($ips);
@@ -276,7 +280,7 @@ final class FeedFetcher
     {
         foreach ($ips as $ip) {
             if (! $this->isPublicIp($ip)) {
-                throw new RuntimeException('Address not allowed');
+                throw new FeedFetchException('Address not allowed');
             }
         }
     }

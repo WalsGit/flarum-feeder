@@ -50,10 +50,6 @@ class FeedItem extends AbstractModel
 
     protected $table = 'walsgit_feeder_items';
 
-    protected $attributes = [
-        'status' => self::STATUS_PENDING,
-    ];
-
     protected $casts = [
         'feed_id' => 'integer',
         'discussion_id' => 'integer',

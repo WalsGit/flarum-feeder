@@ -1,0 +1,213 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Tests\integration\pipeline;
+
+use Flarum\Discussion\Discussion;
+use Flarum\Extend;
+use Flarum\Testing\integration\TestCase;
+use Flarum\User\User;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
+use Walsgit\Feeder\Event\BeforePublish;
+use Walsgit\Feeder\Event\FeedItemFiltering;
+use Walsgit\Feeder\Feed;
+use Walsgit\Feeder\FeedItem;
+use Walsgit\Feeder\Http\FeedFetcher;
+use Walsgit\Feeder\Pipeline\FeedProcessor;
+
+class FeedProcessorTest extends TestCase
+{
+    // A public IP literal: no DNS lookup, and the mock handler never touches the network.
+    private const FEED_URL = 'https://93.184.215.14/feed.xml';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->extension('flarum-tags', 'walsgit-feeder');
+
+        // A fresh test database has no tags settings: use the usual defaults.
+        $this->setting('flarum-tags.min_primary_tags', '1');
+        $this->setting('flarum-tags.max_primary_tags', '1');
+        $this->setting('flarum-tags.min_secondary_tags', '0');
+        $this->setting('flarum-tags.max_secondary_tags', '3');
+
+        $this->prepareDatabase([
+            User::class => [
+                ['id' => 2, 'username' => 'newsbot', 'email' => 'newsbot@machine.local', 'is_email_confirmed' => 1],
+            ],
+            'tags' => [
+                ['id' => 1, 'name' => 'News', 'slug' => 'news', 'position' => 0, 'is_restricted' => 0],
+                ['id' => 2, 'name' => 'Staff', 'slug' => 'staff', 'position' => 1, 'is_restricted' => 1],
+            ],
+        ]);
+    }
+
+    /**
+     * @param list<Response> $responses
+     */
+    private function processor(array $responses): FeedProcessor
+    {
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler($responses))]);
+        $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher($client));
+
+        return $this->app()->getContainer()->make(FeedProcessor::class);
+    }
+
+    private function rss(): Response
+    {
+        return new Response(200, ['ETag' => '"v1"'], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml'));
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    private function feed(array $attributes = []): Feed
+    {
+        $this->app();
+
+        $feed = new Feed();
+        $feed->url = self::FEED_URL;
+        $feed->user_id = 2;
+        $feed->tag_ids = [1];
+        $feed->forceFill($attributes)->save();
+
+        return $feed;
+    }
+
+    public function test_new_items_become_discussions_by_the_feed_author(): void
+    {
+        $processor = $this->processor([$this->rss()]);
+        $feed = $this->feed();
+
+        $result = $processor->process($feed);
+
+        $this->assertNull($result->error);
+        $this->assertSame(3, $result->published, (string) FeedItem::query()->value('error'));
+
+        $discussions = Discussion::query()->where('user_id', 2)->orderBy('id')->get();
+        $this->assertCount(3, $discussions);
+
+        /** @var Discussion $first */
+        $first = $discussions->firstWhere('title', 'First & bold post');
+        $this->assertNotNull($first);
+        $this->assertSame([1], $first->tags()->pluck('id')->map(fn ($id) => (int) $id)->all());
+
+        $content = (string) $first->firstPost?->content;
+        $this->assertStringContainsString('Short summary', $content, 'The excerpt comes from the summary.');
+        // No language pack in the test environment: only the link itself is checked.
+        $this->assertStringContainsString('[First & bold post](https://example.com/posts/first#comments)', $content);
+        $this->assertStringNotContainsString('<script', $content);
+
+        $item = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_PUBLISHED, $item->status);
+        $this->assertSame($first->id, $item->discussion_id);
+        $this->assertSame($first->first_post_id, $item->post_id);
+
+        $feed->refresh();
+        $this->assertSame('"v1"', $feed->etag);
+        $this->assertNotNull($feed->last_fetched_at);
+        $this->assertNull($feed->last_error);
+    }
+
+    public function test_a_second_run_imports_nothing_twice(): void
+    {
+        $processor = $this->processor([$this->rss(), $this->rss()]);
+        $feed = $this->feed();
+
+        $processor->process($feed);
+        $second = $processor->process($feed, true);
+
+        $this->assertSame(0, $second->published);
+        $this->assertSame(3, FeedItem::query()->count());
+        $this->assertSame(3, Discussion::query()->count());
+    }
+
+    public function test_full_content_is_converted_and_sanitized(): void
+    {
+        $processor = $this->processor([$this->rss()]);
+        $processor->process($this->feed(['full_content' => true]));
+
+        $item = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $content = (string) $item->discussion?->firstPost?->content;
+
+        $this->assertStringContainsString('Full content', $content);
+        $this->assertStringNotContainsString('alert(1)', $content);
+    }
+
+    public function test_cancelled_items_are_stored_as_filtered(): void
+    {
+        $this->extend((new Extend\Event())->listen(FeedItemFiltering::class, function (FeedItemFiltering $event) {
+            if ($event->item->guid === 'urn:example:2') {
+                $event->cancel('Not interesting');
+            }
+        }));
+
+        $result = $this->processor([$this->rss()])->process($this->feed());
+
+        $this->assertSame(2, $result->published);
+        $this->assertSame(1, $result->filtered);
+
+        $item = FeedItem::query()->where('guid', 'urn:example:2')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_FILTERED, $item->status);
+        $this->assertSame('Not interesting', $item->error);
+        $this->assertNull($item->discussion_id);
+    }
+
+    public function test_listeners_can_change_the_payload(): void
+    {
+        $this->extend((new Extend\Event())->listen(BeforePublish::class, function (BeforePublish $event) {
+            $event->payload->title = '[Feed] '.$event->payload->title;
+        }));
+
+        $this->processor([$this->rss()])->process($this->feed());
+
+        $this->assertTrue(Discussion::query()->where('title', '[Feed] Relative link')->exists());
+    }
+
+    public function test_items_fail_when_the_author_may_not_post_in_the_tag(): void
+    {
+        $result = $this->processor([$this->rss()])->process($this->feed(['tag_ids' => [2]]));
+
+        $this->assertNull($result->error, 'An item failing does not fail the run.');
+        $this->assertSame(3, $result->failed);
+        $this->assertSame(0, Discussion::query()->count());
+
+        $item = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_FAILED, $item->status);
+        $this->assertNotEmpty($item->error);
+    }
+
+    public function test_unknown_publisher_fails_the_run_without_reading_items(): void
+    {
+        $feed = $this->feed(['publisher' => 'missing']);
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        $this->assertNotNull($result->error);
+        $this->assertSame(0, FeedItem::query()->count());
+
+        $feed->refresh();
+        $this->assertStringContainsString('Unknown publisher', (string) $feed->last_error);
+        $this->assertSame(1, $feed->error_count);
+    }
+
+    public function test_fetch_errors_are_recorded_on_the_feed(): void
+    {
+        $feed = $this->feed();
+        $result = $this->processor([new Response(404)])->process($feed);
+
+        $this->assertSame('HTTP error 404', $result->error);
+        $this->assertSame('HTTP error 404', $feed->refresh()->last_error);
+    }
+}

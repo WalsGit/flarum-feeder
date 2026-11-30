@@ -1,0 +1,267 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Pipeline;
+
+use Carbon\Carbon;
+use Flarum\Locale\TranslatorInterface;
+use Flarum\Settings\SettingsRepositoryInterface;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Throwable;
+use Walsgit\Feeder\Content\ContentConverter;
+use Walsgit\Feeder\Data\FeedItemData;
+use Walsgit\Feeder\Data\PublishPayload;
+use Walsgit\Feeder\Event\BeforePublish;
+use Walsgit\Feeder\Event\FeedItemFetched;
+use Walsgit\Feeder\Event\FeedItemFiltering;
+use Walsgit\Feeder\Event\ItemPublished;
+use Walsgit\Feeder\Feed;
+use Walsgit\Feeder\FeedItem;
+use Walsgit\Feeder\Http\FeedFetcher;
+use Walsgit\Feeder\Parser\FeedParser;
+use Walsgit\Feeder\Publisher\ErrorMessage;
+use Walsgit\Feeder\Publisher\PublisherRegistry;
+
+/**
+ * Runs one feed through the pipeline described in docs/EXTENSION-API.md:
+ * fetch → parse → skip known items → events → store → build payload → publish.
+ *
+ * A failing item never stops the others; a failing feed is recorded on the feed row.
+ */
+class FeedProcessor
+{
+    public const DEFAULT_EXCERPT_LENGTH = 500;
+    public const TITLE_MAX_LENGTH = 80; // Flarum's discussion title limit
+
+    public function __construct(
+        private readonly FeedFetcher $fetcher,
+        private readonly FeedParser $parser,
+        private readonly ContentConverter $converter,
+        private readonly PublisherRegistry $publishers,
+        private readonly Dispatcher $events,
+        private readonly SettingsRepositoryInterface $settings,
+        private readonly TranslatorInterface $translator,
+    ) {
+    }
+
+    /**
+     * @param bool $force ignore the cached ETag / Last-Modified (always download)
+     */
+    public function process(Feed $feed, bool $force = false): FeedRunResult
+    {
+        $result = new FeedRunResult();
+
+        try {
+            $publisher = $this->publishers->get($feed->publisher);
+
+            // Checked before reading the feed: items stay unread and are picked up once fixed.
+            if ($publisher === null) {
+                throw new FeedRunException("Unknown publisher \"$feed->publisher\" (is the extension that provides it enabled?)");
+            }
+
+            if ($feed->user === null) {
+                throw new FeedRunException("The feed's author does not exist anymore.");
+            }
+
+            $fetched = $this->fetcher->fetch($feed->url, $force ? null : $feed->etag, $force ? null : $feed->last_modified);
+
+            if ($fetched->isNotModified()) {
+                $result->notModified = true;
+                $this->recordSuccess($feed);
+
+                return $result;
+            }
+
+            $items = $this->parser->parse((string) $fetched->body, $feed->url);
+            $feed->etag = $fetched->etag;
+            $feed->last_modified = $fetched->lastModified;
+        } catch (Throwable $e) {
+            $result->error = $e->getMessage();
+            $this->recordError($feed, $result->error);
+
+            return $result;
+        }
+
+        foreach ($this->newItems($feed, $items) as $item) {
+            $this->processItem($feed, $item, $result);
+        }
+
+        $this->recordSuccess($feed);
+
+        return $result;
+    }
+
+    /**
+     * Items not imported yet for this feed, oldest first so discussions keep the feed's order.
+     *
+     * @param list<FeedItemData> $items
+     *
+     * @return list<FeedItemData>
+     */
+    private function newItems(Feed $feed, array $items): array
+    {
+        $known = FeedItem::query()
+            ->where('feed_id', $feed->id)
+            ->whereIn('guid_hash', array_map(fn (FeedItemData $item) => $item->guidHash, $items))
+            ->pluck('guid_hash')
+            ->all();
+
+        $new = [];
+
+        foreach ($items as $item) {
+            if (! in_array($item->guidHash, $known, true) && ! isset($new[$item->guidHash])) {
+                $new[$item->guidHash] = $item;
+            }
+        }
+
+        // Feeds list the newest first: reverse, then sort by date (stable sort, undated items keep that order).
+        $new = array_reverse(array_values($new));
+        $date = fn (FeedItemData $item) => ($item->publishedAt ?? $item->updatedAt)?->getTimestamp() ?? 0;
+        usort($new, fn (FeedItemData $a, FeedItemData $b) => $date($a) <=> $date($b));
+
+        return $new;
+    }
+
+    private function processItem(Feed $feed, FeedItemData $item, FeedRunResult $result): void
+    {
+        $feedItem = null;
+
+        try {
+            $this->events->dispatch(new FeedItemFetched($feed, $item));
+
+            $filtering = new FeedItemFiltering($feed, $item);
+            $this->events->dispatch($filtering);
+
+            $feedItem = $this->store($feed, $item, $filtering->getReason());
+
+            if ($feedItem === null) {
+                return; // imported meanwhile by another run
+            }
+
+            if ($filtering->isCancelled()) {
+                $result->filtered++;
+
+                return;
+            }
+
+            $payload = $this->payload($feed, $item);
+            $this->events->dispatch(new BeforePublish($feed, $feedItem, $item, $payload));
+
+            $published = $this->publishers->get($feed->publisher)?->publish($feed, $feedItem, $payload);
+
+            if ($published === null) {
+                throw new FeedRunException("Unknown publisher \"$feed->publisher\"");
+            }
+
+            $feedItem->status = FeedItem::STATUS_PUBLISHED;
+            $feedItem->discussion_id = $published->discussionId;
+            $feedItem->post_id = $published->postId;
+            $feedItem->error = null;
+            $feedItem->save();
+            $result->published++;
+
+            $this->events->dispatch(new ItemPublished($feed, $feedItem, $published));
+        } catch (Throwable $e) {
+            $result->failed++;
+
+            try {
+                // A listener may throw before the row exists: store it as failed too.
+                $feedItem ??= $this->store($feed, $item, null);
+
+                if ($feedItem !== null && $feedItem->status !== FeedItem::STATUS_PUBLISHED) {
+                    $feedItem->status = FeedItem::STATUS_FAILED;
+                    $feedItem->error = mb_substr(ErrorMessage::from($e), 0, 2000);
+                    $feedItem->save();
+                }
+            } catch (Throwable) {
+                // The database refuses the row: the item will simply be read again next run.
+            }
+        }
+    }
+
+    /**
+     * Stores the item row. The unique index is the duplicate guarantee: a violation means
+     * another run imported it first.
+     */
+    private function store(Feed $feed, FeedItemData $item, ?string $filterReason): ?FeedItem
+    {
+        $feedItem = new FeedItem();
+        $feedItem->feed_id = $feed->id;
+        $feedItem->guid = $item->guid;
+        $feedItem->guid_hash = $item->guidHash;
+        $feedItem->url = $item->url;
+        $feedItem->title = $item->title !== '' ? $item->title : null;
+        $feedItem->content_hash = $item->contentHash;
+        $feedItem->source_published_at = $item->publishedAt !== null ? Carbon::instance($item->publishedAt) : null;
+
+        if ($filterReason !== null) {
+            $feedItem->status = FeedItem::STATUS_FILTERED;
+            $feedItem->error = mb_substr($filterReason, 0, 2000);
+        }
+
+        try {
+            $feedItem->save();
+        } catch (UniqueConstraintViolationException) {
+            return null;
+        }
+
+        return $feedItem;
+    }
+
+    private function payload(Feed $feed, FeedItemData $item): PublishPayload
+    {
+        $title = $item->title !== '' ? $item->title : $this->translator->trans('walsgit-feeder.lib.untitled');
+
+        if (mb_strlen($title) > self::TITLE_MAX_LENGTH) {
+            $title = rtrim(mb_substr($title, 0, self::TITLE_MAX_LENGTH - 1)).'…';
+        }
+
+        $html = $item->contentHtml ?? $item->summaryHtml ?? '';
+
+        if ($feed->full_content) {
+            $body = $this->converter->toMarkdown($html, $item->url ?? $feed->url);
+        } else {
+            $length = (int) $this->settings->get('walsgit-feeder.excerpt_length', self::DEFAULT_EXCERPT_LENGTH);
+            // Prefer the feed's own summary for an excerpt: it is what the author chose to show.
+            $body = $this->converter->excerpt($item->summaryHtml ?? $html, $length > 0 ? $length : self::DEFAULT_EXCERPT_LENGTH);
+        }
+
+        $link = $this->converter->link($item->title !== '' ? $item->title : (string) $item->url, $item->url);
+
+        if ($link !== null) {
+            $body = trim($body."\n\n".$this->translator->trans('walsgit-feeder.lib.source_link', ['link' => $link]));
+        }
+
+        return new PublishPayload(
+            title: $title,
+            content: $body !== '' ? $body : $title,
+            tagIds: array_values(array_map('intval', $feed->tag_ids ?? [])),
+            actor: $feed->user,
+        );
+    }
+
+    private function recordSuccess(Feed $feed): void
+    {
+        $feed->last_fetched_at = Carbon::now();
+        $feed->last_error = null;
+        $feed->error_count = 0;
+        $feed->save();
+    }
+
+    private function recordError(Feed $feed, string $error): void
+    {
+        $feed->last_fetched_at = Carbon::now();
+        $feed->last_error = mb_substr($error, 0, 2000);
+        $feed->error_count++;
+        $feed->save();
+    }
+}

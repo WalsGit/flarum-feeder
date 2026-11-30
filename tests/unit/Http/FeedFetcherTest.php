@@ -146,6 +146,13 @@ class FeedFetcherTest extends TestCase
         ];
     }
 
+    public function test_http_errors_have_a_readable_message(): void
+    {
+        $this->expectExceptionMessage('HTTP error 404');
+
+        $this->fetcher([new Response(404)])->fetch(self::PUBLIC_URL);
+    }
+
     #[DataProvider('failingResponses')]
     public function test_failures_throw(Response $response): void
     {
