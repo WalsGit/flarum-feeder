@@ -60,7 +60,7 @@ class ContentConverter
             'hard_break' => true,
         ]);
 
-        $markdown = trim($converter->convert($clean));
+        $markdown = $this->neutralizeMentions(trim($converter->convert($clean)));
 
         return mb_strlen($markdown) > self::MAX_MARKDOWN_LENGTH ? mb_substr($markdown, 0, self::MAX_MARKDOWN_LENGTH).'…' : $markdown;
     }
@@ -105,9 +105,28 @@ class ContentConverter
     public function escapeMarkdown(string $text): string
     {
         $text = (string) preg_replace('/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text);
+        $text = $this->neutralizeMentions($text);
 
         // Block syntax only matters at the start of the text (headings, lists, quotes are escaped above).
         return (string) preg_replace('/^(\s*)(#|\+|-|\d+\.)/', '$1\\\\$2', $text);
+    }
+
+    /**
+     * Escapes "@" where Flarum's mentions extension would read a user or group mention
+     * (\B@), so imported text never notifies forum members. Link destinations are left intact.
+     */
+    public function neutralizeMentions(string $markdown): string
+    {
+        $parts = preg_split('/(\]\([^)]*\)|<https?:\/\/[^>]*>)/', $markdown, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$markdown];
+
+        foreach ($parts as $i => $part) {
+            // Odd indexes are the captured link destinations.
+            if ($i % 2 === 0) {
+                $parts[$i] = (string) preg_replace('/(?<![\w\\\\])@/u', '\\\\@', $part);
+            }
+        }
+
+        return implode('', $parts);
     }
 
     /**

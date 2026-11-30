@@ -45,6 +45,17 @@ class ContentConverterTest extends TestCase
         $this->assertSame('', $converter->excerpt('<script>alert(1)</script>', 50));
     }
 
+    public function test_mentions_are_neutralized_but_links_and_emails_kept(): void
+    {
+        $converter = new ContentConverter();
+
+        $this->assertSame('hi \\@admin, mail a@b.com', $converter->escapeMarkdown('hi @admin, mail a@b.com'));
+        $this->assertSame(
+            'Ping \\@"Staff"#g4 and [\\@user](https://x.com/@user)',
+            $converter->toMarkdown('<p>Ping @"Staff"#g4 and <a href="https://x.com/@user">@user</a></p>')
+        );
+    }
+
     public function test_links_are_http_only(): void
     {
         $converter = new ContentConverter();

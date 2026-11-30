@@ -37,6 +37,12 @@ class FeedProcessorTest extends TestCase
 
         $this->extension('flarum-tags', 'walsgit-feeder');
 
+        // A fresh test database has no tags settings: use the usual defaults.
+        $this->setting('flarum-tags.min_primary_tags', '1');
+        $this->setting('flarum-tags.max_primary_tags', '1');
+        $this->setting('flarum-tags.min_secondary_tags', '0');
+        $this->setting('flarum-tags.max_secondary_tags', '3');
+
         $this->prepareDatabase([
             User::class => [
                 ['id' => 2, 'username' => 'newsbot', 'email' => 'newsbot@machine.local', 'is_email_confirmed' => 1],
@@ -88,7 +94,7 @@ class FeedProcessorTest extends TestCase
         $result = $processor->process($feed);
 
         $this->assertNull($result->error);
-        $this->assertSame(3, $result->published);
+        $this->assertSame(3, $result->published, (string) FeedItem::query()->value('error'));
 
         $discussions = Discussion::query()->where('user_id', 2)->orderBy('id')->get();
         $this->assertCount(3, $discussions);
