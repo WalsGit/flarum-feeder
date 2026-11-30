@@ -1,0 +1,240 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Api;
+
+use Flarum\Api\Context as FlarumContext;
+use Flarum\Api\Endpoint;
+use Flarum\Api\Resource\AbstractDatabaseResource;
+use Flarum\Api\Schema;
+use Flarum\Extension\ExtensionManager;
+use Flarum\Foundation\ValidationException;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Tobyz\JsonApiServer\Context;
+use Walsgit\Feeder\Feed;
+use Walsgit\Feeder\FeedItem;
+use Walsgit\Feeder\Pipeline\FeedProcessor;
+use Walsgit\Feeder\Pipeline\FeedSchedule;
+use Walsgit\Feeder\Publisher\PublisherRegistry;
+use Walsgit\Feeder\Settings\SettingsValidator;
+
+/**
+ * Admin-only JSON:API resource for feeds: /api/walsgit-feeder-feeds.
+ *
+ * @extends AbstractDatabaseResource<Feed>
+ */
+class FeedResource extends AbstractDatabaseResource
+{
+    public function __construct(
+        private readonly Container $container,
+        private readonly PublisherRegistry $publishers,
+        private readonly ExtensionManager $extensions,
+        private readonly ConnectionInterface $db,
+        private readonly Cache $cache,
+    ) {
+    }
+
+    public function type(): string
+    {
+        return 'walsgit-feeder-feeds';
+    }
+
+    public function model(): string
+    {
+        return Feed::class;
+    }
+
+    public function scope(Builder $query, Context $context): void
+    {
+        // Counts in the same query: no extra query per feed in the admin list.
+        $query->withCount([
+            'items',
+            'items as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
+        ]);
+    }
+
+    public function endpoints(): array
+    {
+        return [
+            Endpoint\Index::make()->admin(),
+            Endpoint\Show::make()->admin(),
+            Endpoint\Create::make()->admin(),
+            Endpoint\Update::make()->admin(),
+            Endpoint\Delete::make()->admin(),
+            // Runs the feed now, in this request (no sub-process), ignoring its schedule and HTTP cache.
+            Endpoint\Endpoint::make('fetch')
+                ->route('POST', '/{id}/fetch')
+                ->admin()
+                ->action(function (FlarumContext $context) {
+                    /** @var Feed $feed */
+                    $feed = $context->model;
+                    $lock = $this->cache->lock("walsgit-feeder.fetch.$feed->id", 300);
+
+                    if (! $lock->get()) {
+                        throw new ValidationException(['feed' => 'This feed is already being fetched.']);
+                    }
+
+                    try {
+                        $this->container->make(FeedProcessor::class)->process($feed, true);
+                    } finally {
+                        $lock->release();
+                    }
+
+                    // Fresh counts for the response.
+                    return $this->query($context)->findOrFail($feed->id);
+                }),
+        ];
+    }
+
+    public function fields(): array
+    {
+        return [
+            Schema\Str::make('url')
+                ->requiredOnCreate()
+                ->writable()
+                ->maxLength(2048)
+                // The fetcher refuses anything else anyway; this gives the admin a clear error.
+                ->regex('#^https?://[^\s/]+#i'),
+            Schema\Str::make('title')
+                ->writable()
+                ->nullable()
+                ->maxLength(255),
+            Schema\Arr::make('tagIds')
+                ->property('tag_ids')
+                ->writable()
+                ->nullable()
+                ->get(fn (Feed $feed) => array_values($feed->tag_ids ?? []))
+                // Flarum evaluates a callable rule with the context: it returns the Laravel closure rule.
+                ->rule(fn () => function (string $attribute, mixed $value, callable $fail) {
+                    $this->validateTagIds($value, $fail);
+                })
+                ->set(function (Feed $feed, ?array $value) {
+                    $feed->tag_ids = $value === null ? null : array_values(array_unique(array_map('intval', $value)));
+                }),
+            Schema\Str::make('publisher')
+                ->writable()
+                ->in($this->publishers->keys()),
+            Schema\Boolean::make('isEnabled')
+                ->property('is_enabled')
+                ->writable(),
+            Schema\Boolean::make('fullContent')
+                ->property('full_content')
+                ->writable(),
+            Schema\Integer::make('intervalMinutes')
+                ->property('interval_minutes')
+                ->writable()
+                ->nullable()
+                ->min(FeedSchedule::MIN_INTERVAL_MINUTES)
+                ->max(60 * 24 * 7),
+            Schema\Arr::make('settings')
+                ->writable()
+                ->nullable()
+                ->get(fn (Feed $feed) => (object) ($feed->settings ?? []))
+                ->set(function (Feed $feed, ?array $value) {
+                    $feed->settings = $this->validateSettings($value ?? [], $feed);
+                }),
+
+            Schema\DateTime::make('lastFetchedAt')->property('last_fetched_at'),
+            Schema\DateTime::make('nextFetchAt')->property('next_fetch_at'),
+            Schema\Str::make('lastError')->property('last_error')->nullable(),
+            Schema\Integer::make('errorCount')->property('error_count'),
+            Schema\Integer::make('itemCount')
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('items_count') ?? $feed->items()->count())),
+            Schema\Integer::make('failedItemCount')
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
+            Schema\DateTime::make('createdAt')->property('created_at'),
+
+            Schema\Relationship\ToOne::make('user')
+                ->type('users')
+                ->includable()
+                ->writable()
+                ->requiredOnCreate(),
+        ];
+    }
+
+    public function creating(object $model, Context $context): ?object
+    {
+        // A new feed is fetched by the next scheduler run.
+        $model->next_fetch_at = null;
+
+        return $model;
+    }
+
+    /**
+     * @param callable(string): void $fail
+     */
+    private function validateTagIds(mixed $value, callable $fail): void
+    {
+        if ($value === null) {
+            return;
+        }
+
+        if (! is_array($value) || ! array_is_list($value)) {
+            $fail('The tag IDs must be a list of integers.');
+
+            return;
+        }
+
+        foreach ($value as $id) {
+            if (! is_int($id) && ! (is_string($id) && ctype_digit($id))) {
+                $fail('The tag IDs must be a list of integers.');
+
+                return;
+            }
+        }
+
+        // Tags are optional: without flarum/tags the IDs are kept but not used.
+        if ($value !== [] && $this->extensions->isEnabled('flarum-tags')) {
+            $ids = array_unique(array_map('intval', $value));
+            $found = $this->db->table('tags')->whereIn('id', $ids)->count();
+
+            if ($found !== count($ids)) {
+                $fail('One of the tags does not exist.');
+            }
+        }
+    }
+
+    /**
+     * Each namespace sent is validated by the validator registered for it and replaces the
+     * stored one; namespaces not sent are kept. An unknown namespace is rejected.
+     *
+     * @param array<mixed> $value
+     *
+     * @return array<string, mixed>|null
+     */
+    private function validateSettings(array $value, Feed $feed): ?array
+    {
+        /** @var array<string, class-string<SettingsValidator>> $validators */
+        $validators = $this->container->make('walsgit-feeder.settings_validators');
+        $settings = $feed->settings ?? [];
+
+        foreach ($value as $namespace => $values) {
+            $namespace = (string) $namespace;
+
+            if (! isset($validators[$namespace])) {
+                throw new ValidationException(['settings' => "Unknown settings namespace \"$namespace\"."]);
+            }
+
+            if (! is_array($values)) {
+                throw new ValidationException(['settings' => "Settings \"$namespace\" must be an object."]);
+            }
+
+            /** @var SettingsValidator $validator */
+            $validator = $this->container->make($validators[$namespace]);
+            $settings[$namespace] = $validator->validate($values, $feed);
+        }
+
+        return $settings === [] ? null : $settings;
+    }
+}
