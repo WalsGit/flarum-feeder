@@ -85,8 +85,9 @@ final class FeedFetcher
     public function fetch(string $url, ?string $etag = null, ?string $lastModified = null): FetchResult
     {
         // Without curl the connection cannot be pinned to the validated IP,
-        // which would reopen DNS rebinding: refuse instead.
-        if (! extension_loaded('curl')) {
+        // which would reopen DNS rebinding: refuse instead. Guzzle only picks its
+        // curl handler when curl_exec is callable (it may be in disable_functions).
+        if (! extension_loaded('curl') || ! function_exists('curl_exec')) {
             throw new FeedFetchException('The curl PHP extension is required to fetch feeds.');
         }
 
