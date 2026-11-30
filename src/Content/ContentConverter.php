@@ -36,6 +36,9 @@ class ContentConverter
         'base', 'head', 'title', 'audio', 'video', 'canvas', 'dialog',
     ];
 
+    /** Private-use character standing for "@" in text during the HTML → Markdown conversion. */
+    private const AT_PLACEHOLDER = "\u{E000}";
+
     /** The only attributes kept; everything else (on*, style, class...) is dropped. */
     private const KEPT_ATTRIBUTES = ['href', 'src', 'alt', 'title'];
 
@@ -46,7 +49,7 @@ class ContentConverter
      */
     public function toMarkdown(string $html, ?string $baseUrl = null): string
     {
-        $clean = $this->sanitize($html, $baseUrl);
+        $clean = $this->sanitize($html, $baseUrl, true);
 
         if ($clean === '') {
             return '';
@@ -60,7 +63,9 @@ class ContentConverter
             'hard_break' => true,
         ]);
 
-        $markdown = $this->neutralizeMentions(trim($converter->convert($clean)));
+        // "@" were replaced by a placeholder in text and attributes (see sanitize()), so the
+        // escaping below never touches link destinations and cannot be undone by the converter.
+        $markdown = str_replace(self::AT_PLACEHOLDER, '\\@', trim($converter->convert($clean)));
 
         return mb_strlen($markdown) > self::MAX_MARKDOWN_LENGTH ? mb_substr($markdown, 0, self::MAX_MARKDOWN_LENGTH).'…' : $markdown;
     }
@@ -112,21 +117,30 @@ class ContentConverter
     }
 
     /**
-     * Escapes "@" where Flarum's mentions extension would read a user or group mention
-     * (\B@), so imported text never notifies forum members. Link destinations are left intact.
+     * Escapes "@" in Markdown text so Flarum's mentions extension never reads a user or
+     * group mention (its pattern is \B@): imported text must not notify forum members.
+     * An "@" right after an ASCII letter, digit or "_" (an email address) cannot be a mention
+     * (the mentions pattern has no Unicode flag, so its \\B is ASCII only).
+     * The backslash run before each "@" is counted, so "\\@" (an escaped backslash) is handled.
      */
-    public function neutralizeMentions(string $markdown): string
+    public function neutralizeMentions(string $text): string
     {
-        $parts = preg_split('/(\]\([^)]*\)|<https?:\/\/[^>]*>)/', $markdown, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$markdown];
+        return (string) preg_replace_callback('/(\\\\*)@/u', function (array $match) use ($text): string {
+            [$whole, $offset] = $match[0];
+            $backslashes = strlen($match[1][0]);
 
-        foreach ($parts as $i => $part) {
-            // Odd indexes are the captured link destinations.
-            if ($i % 2 === 0) {
-                $parts[$i] = (string) preg_replace('/(?<![\w\\\\])@/u', '\\\\@', $part);
+            if ($backslashes % 2 === 1) {
+                return $whole; // already escaped
             }
-        }
 
-        return implode('', $parts);
+            $before = $offset > 0 ? substr($text, 0, $offset) : '';
+
+            if ($backslashes === 0 && preg_match('/[A-Za-z0-9_]$/', $before)) {
+                return $whole; // email address
+            }
+
+            return $match[1][0].'\\@';
+        }, $text, -1, $count, PREG_OFFSET_CAPTURE);
     }
 
     /**
@@ -143,8 +157,10 @@ class ContentConverter
         return '['.$this->escapeMarkdown($text).']('.$url.')';
     }
 
-    private function sanitize(string $html, ?string $baseUrl): string
+    private function sanitize(string $html, ?string $baseUrl, bool $markMentions = false): string
     {
+        $html = str_replace(self::AT_PLACEHOLDER, '', $html);
+
         if (trim($html) === '') {
             return '';
         }
@@ -192,6 +208,16 @@ class ContentConverter
             }
         }
 
+        if ($markMentions) {
+            foreach (iterator_to_array($xpath->query('.//text()', $root) ?: []) as $textNode) {
+                $textNode->nodeValue = $this->markAts((string) $textNode->nodeValue);
+            }
+
+            foreach (iterator_to_array($xpath->query('.//@alt | .//@title', $root) ?: []) as $attribute) {
+                $attribute->nodeValue = $this->markAts((string) $attribute->nodeValue);
+            }
+        }
+
         $out = '';
 
         foreach ($root->childNodes as $child) {
@@ -199,6 +225,14 @@ class ContentConverter
         }
 
         return trim($out);
+    }
+
+    /**
+     * Replaces each "@" that could start a mention (not right after a letter or digit).
+     */
+    private function markAts(string $text): string
+    {
+        return (string) preg_replace('/(?<![A-Za-z0-9_])@/', self::AT_PLACEHOLDER, $text);
     }
 
     private function safeUrl(string $url, ?string $baseUrl): ?string

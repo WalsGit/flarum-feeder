@@ -50,9 +50,12 @@ class ContentConverterTest extends TestCase
         $converter = new ContentConverter();
 
         $this->assertSame('hi \\@admin, mail a@b.com', $converter->escapeMarkdown('hi @admin, mail a@b.com'));
+        $this->assertSame('é\\@x', $converter->escapeMarkdown('é@x'), 'Mentions match after any non-ASCII-word character.');
+        // An escaped backslash before "@" must not count as escaping the "@".
+        $this->assertSame('x\\\\\\@admin', $converter->escapeMarkdown('x\\@admin'));
         $this->assertSame(
-            'Ping \\@"Staff"#g4 and [\\@user](https://x.com/@user)',
-            $converter->toMarkdown('<p>Ping @"Staff"#g4 and <a href="https://x.com/@user">@user</a></p>')
+            'Ping \\@"Staff"#g4 and [\\@user](https://x.com/@user) ![\\@alt](https://x.com/i.png)',
+            $converter->toMarkdown('<p>Ping @"Staff"#g4 and <a href="https://x.com/@user">@user</a> <img src="https://x.com/i.png" alt="@alt"></p>')
         );
     }
 
