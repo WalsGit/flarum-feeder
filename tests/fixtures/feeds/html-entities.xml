@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Fil d&rsquo;actualit&eacute;</title>
+    <link>https://example.com/</link>
+    <description>HTML entities without a DTD, as WordPress feeds often have</description>
+    <item>
+      <title>L&rsquo;appel d&rsquo;offres &amp; le &laquo;&nbsp;match&nbsp;&raquo;</title>
+      <link>https://example.com/a</link>
+      <guid>urn:entities:1</guid>
+      <description>Caf&eacute; &lt;b&gt;ok&lt;/b&gt;</description>
+    </item>
+  </channel>
+</rss>
