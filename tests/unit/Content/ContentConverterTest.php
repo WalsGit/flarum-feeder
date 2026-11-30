@@ -1,0 +1,56 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Tests\unit\Content;
+
+use Flarum\Testing\unit\TestCase;
+use Walsgit\Feeder\Content\ContentConverter;
+
+class ContentConverterTest extends TestCase
+{
+    public function test_markdown_is_sanitized(): void
+    {
+        $markdown = (new ContentConverter())->toMarkdown(
+            '<h2 onclick="steal()">Title</h2><p style="color:red">Text <b>bold</b> <a href="javascript:alert(1)">bad</a> '
+            .'<a href="/rel">good</a><script>alert(2)</script><img src="data:image/png;base64,AA"><img src="/i.png" alt="pic"></p>'
+            .'<iframe src="https://evil.test"></iframe><form><input value="x"></form><div><span>kept</span></div>',
+            'https://example.com/post'
+        );
+
+        $this->assertStringContainsString('## Title', $markdown);
+        $this->assertStringContainsString('**bold**', $markdown);
+        $this->assertStringContainsString('[good](https://example.com/rel)', $markdown);
+        $this->assertStringContainsString('![pic](https://example.com/i.png)', $markdown);
+        $this->assertStringContainsString('kept', $markdown);
+
+        foreach (['javascript', 'alert', 'steal', 'data:', 'evil.test', 'color:red', '<'] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $markdown);
+        }
+    }
+
+    public function test_excerpt_is_plain_cut_and_escaped(): void
+    {
+        $converter = new ContentConverter();
+
+        $this->assertSame('One two', $converter->excerpt('<p>One</p><p>two</p>', 50));
+        $this->assertSame('\# Title \*star\* \[x\]…', $converter->excerpt('<p># Title *star* [x]</p><p>second paragraph</p>', 20));
+        $this->assertSame('', $converter->excerpt('<script>alert(1)</script>', 50));
+    }
+
+    public function test_links_are_http_only(): void
+    {
+        $converter = new ContentConverter();
+
+        $this->assertSame('[A \[b\]](https://ex.com/a%20b%281%29)', $converter->link('A [b]', 'https://ex.com/a b(1)'));
+        $this->assertNull($converter->link('x', 'javascript:alert(1)'));
+        $this->assertNull($converter->link('x', null));
+    }
+}

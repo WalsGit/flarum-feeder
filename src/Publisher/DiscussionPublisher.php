@@ -1,0 +1,69 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Publisher;
+
+use Flarum\Api\JsonApi;
+use Flarum\Api\Resource\DiscussionResource;
+use Flarum\Discussion\Discussion;
+use Flarum\Extension\ExtensionManager;
+use Throwable;
+use Walsgit\Feeder\Data\PublishPayload;
+use Walsgit\Feeder\Feed;
+use Walsgit\Feeder\FeedItem;
+
+/**
+ * Default publisher: one discussion per item, created through Flarum's API as the
+ * feed's author, so permissions, tags, approval, notifications and search all apply.
+ */
+class DiscussionPublisher implements Publisher
+{
+    public function __construct(
+        private readonly JsonApi $api,
+        private readonly ExtensionManager $extensions,
+    ) {
+    }
+
+    public static function key(): string
+    {
+        return 'discussion';
+    }
+
+    public function publish(Feed $feed, FeedItem $feedItem, PublishPayload $payload): PublishResult
+    {
+        $relationships = [];
+
+        if ($payload->tagIds !== [] && $this->extensions->isEnabled('flarum-tags')) {
+            $relationships['tags'] = [
+                'data' => array_map(fn (int $id) => ['type' => 'tags', 'id' => (string) $id], $payload->tagIds),
+            ];
+        }
+
+        try {
+            /** @var Discussion $discussion */
+            $discussion = $this->api->forResource(DiscussionResource::class)
+                ->forEndpoint('create')
+                ->process([
+                    'data' => [
+                        'attributes' => [
+                            'title' => $payload->title,
+                            'content' => $payload->content,
+                        ],
+                        'relationships' => $relationships,
+                    ],
+                ], [], ['actor' => $payload->actor]);
+        } catch (Throwable $e) {
+            throw new PublishException(ErrorMessage::from($e), 0, $e);
+        }
+
+        return new PublishResult($discussion->id, $discussion->first_post_id);
+    }
+}

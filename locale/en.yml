@@ -1,3 +1,8 @@
 walsgit-feeder:
   admin:
     description: Import RSS and Atom feeds as discussions.
+
+  # Text inserted in imported content (in the forum's default language).
+  lib:
+    source_link: "Source: {link}"
+    untitled: Untitled

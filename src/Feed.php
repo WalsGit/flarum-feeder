@@ -28,6 +28,7 @@ use Illuminate\Support\Arr;
  * @property int[]|null $tag_ids
  * @property string $publisher
  * @property bool $is_enabled
+ * @property bool $full_content
  * @property int|null $interval_minutes
  * @property string|null $etag
  * @property string|null $last_modified
@@ -46,16 +47,11 @@ class Feed extends AbstractModel
 
     protected $table = 'walsgit_feeder_feeds';
 
-    protected $attributes = [
-        'publisher' => 'discussion',
-        'is_enabled' => true,
-        'error_count' => 0,
-    ];
-
     protected $casts = [
         'user_id' => 'integer',
         'tag_ids' => 'array',
         'is_enabled' => 'boolean',
+        'full_content' => 'boolean',
         'interval_minutes' => 'integer',
         'last_fetched_at' => 'datetime',
         'next_fetch_at' => 'datetime',

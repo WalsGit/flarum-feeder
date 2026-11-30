@@ -12,10 +12,28 @@
 namespace Walsgit\Feeder;
 
 use Flarum\Extend;
+use Walsgit\Feeder\Pipeline\FeedProcessor;
+use Walsgit\Feeder\Providers\FeederServiceProvider;
 
 return [
     (new Extend\Frontend('admin'))
         ->js(__DIR__.'/js/dist/admin.js')
         ->css(__DIR__.'/less/admin.less'),
     new Extend\Locales(__DIR__.'/locale'),
+
+    (new Extend\ServiceProvider())
+        ->register(FeederServiceProvider::class),
+
+    // Flarum models ignore $attributes: in-memory defaults are registered here.
+    (new Extend\Model(Feed::class))
+        ->default('publisher', 'discussion')
+        ->default('is_enabled', true)
+        ->default('full_content', false)
+        ->default('error_count', 0),
+
+    (new Extend\Model(FeedItem::class))
+        ->default('status', FeedItem::STATUS_PENDING),
+
+    (new Extend\Settings())
+        ->default('walsgit-feeder.excerpt_length', FeedProcessor::DEFAULT_EXCERPT_LENGTH),
 ];

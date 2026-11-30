@@ -54,7 +54,7 @@ Normalized feed entry, independent of the parsing library.
 
 ### `Data\PublishPayload` (mutable, draft)
 
-What a publisher will publish. Built by the free extension from the feed and the item (excerpt or full content according to the feed's copyright setting), then passed to `BeforePublish`.
+What a publisher will publish. Built by the free extension from the feed and the item (an excerpt of the summary, or the full content when the feed's `full_content` is on, followed by a link to the source), then passed to `BeforePublish`.
 
 | Property | Type | Notes |
 |---|---|---|
@@ -64,13 +64,24 @@ What a publisher will publish. Built by the free extension from the feed and the
 | `actor` | `User` | The feed's author. Permission checks run as this user. |
 | `meta` | `array` | Free-form, namespaced keys (`pro.*`), for data passed between listeners and the publisher. Not persisted. |
 
+## Content conversion
+
+### `Content\ContentConverter` (draft)
+
+Use it whenever you turn feed HTML into post content. Dangerous elements (`script`, `style`, `iframe`, forms, media embeds...) are removed with their content, every attribute except `href`, `src`, `alt`, `title` is dropped, and only `http`/`https` links and images are kept (relative ones resolved against the base URL).
+
+- `toMarkdown(string $html, ?string $baseUrl = null): string`: sanitized Markdown, capped at 50,000 characters.
+- `toPlainText(string $html): string`: one line of plain text.
+- `excerpt(string $html, int $length): string`: plain text cut at a word boundary, escaped for Markdown.
+- `escapeMarkdown(string $text): string`, `link(string $text, ?string $url): ?string` (null unless http/https).
+
 ## Models
 
 Events and publishers receive these Eloquent models. Read them freely; write only through the documented helpers (for example `setSetting()`), never add columns to their tables.
 
 ### `Feed` (draft)
 
-Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
@@ -108,6 +119,8 @@ Decide whether the item is imported.
 
 Several listeners may run; the first `cancel()` wins and later listeners still see `isCancelled()`.
 
+The item row is stored right after this event, so an item that fails later is never fetched again either (status `failed`, with its error).
+
 ### `BeforePublish` (draft, mutable)
 
 Last chance to change what gets published.
@@ -125,6 +138,11 @@ Fired after a successful publication and after the item row was updated.
 - `FeedItem $feedItem` (status `published`, `discussion_id` / `post_id` set)
 - `PublishResult $result`
 
+## Configuration
+
+- Flarum setting `walsgit-feeder.excerpt_length` (default `500`): excerpt length in characters.
+- Items of a run are processed oldest first. A listener that throws marks only that item as `failed`.
+
 ## Publishers
 
 ### `Publisher\Publisher` interface (draft)
@@ -140,7 +158,7 @@ interface Publisher
 }
 ```
 
-`PublishResult` carries `?int $discussionId` and `?int $postId`.
+`Publisher\PublishResult` carries `?int $discussionId` and `?int $postId`. Throw `Publisher\PublishException` (any exception works; this one is meant for readable messages).
 
 Publishers must create content through Flarum's internal API (`Flarum\Api\JsonApi`), as the given actor, never by direct database writes.
 
@@ -177,7 +195,7 @@ Register a validator for your namespace:
 (new Feeder())->settings('pro', ProFeedSettingsValidator::class),
 ```
 
-The validator receives the namespace's array and the feed, returns the cleaned array, and throws `Flarum\Foundation\ValidationException` on invalid input. Unknown keys inside the namespace should be rejected (whitelist).
+The validator implements `Settings\SettingsValidator`: `validate(array $settings, Feed $feed): array` receives the namespace's array and the feed, returns the cleaned array, and throws `Flarum\Foundation\ValidationException` on invalid input. Unknown keys inside the namespace should be rejected (whitelist).
 
 The `settings` attribute is exposed on the feed API resource to admins only.
 
