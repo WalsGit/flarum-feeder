@@ -74,6 +74,14 @@ class FeedParserTest extends TestCase
         $this->assertSame('2026-11-30T11:00:00+00:00', $item->updatedAt?->format(DATE_ATOM));
     }
 
+    public function test_undeclared_html_entities_are_accepted(): void
+    {
+        [$item] = $this->parse('html-entities.xml');
+
+        $this->assertSame("L\u{2019}appel d\u{2019}offres & le \u{AB} match \u{BB}", $item->title);
+        $this->assertSame('Café <b>ok</b>', $item->summaryHtml);
+    }
+
     public function test_items_without_guid_fall_back_to_the_normalized_link(): void
     {
         $items = $this->parse('no-guid.xml');

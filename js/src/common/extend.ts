@@ -1,5 +1,4 @@
 import Extend from 'flarum/common/extenders';
+import Feed from './models/Feed';
 
-export default [
-  // Add your common extenders here
-];
+export default [new Extend.Store().add('walsgit-feeder-feeds', Feed)];

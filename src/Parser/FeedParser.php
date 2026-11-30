@@ -42,7 +42,7 @@ class FeedParser
     public function parse(string $xml, string $feedUrl): array
     {
         try {
-            $feed = Reader::importString($xml);
+            $feed = Reader::importString($this->numericEntities($xml));
         } catch (Throwable $e) {
             throw new FeedParseException('Not a valid RSS or Atom feed: '.$e->getMessage(), 0, $e);
         }
@@ -63,6 +63,33 @@ class FeedParser
         }
 
         return $items;
+    }
+
+    /**
+     * Many feeds (WordPress…) use HTML named entities such as &rsquo; without declaring them,
+     * which is invalid XML: browsers and feed readers tolerate it, libxml does not.
+     * They are turned into numeric references; the five XML entities are left alone.
+     */
+    private function numericEntities(string $xml): string
+    {
+        static $map = null;
+
+        if ($map === null) {
+            $map = [];
+
+            foreach (get_html_translation_table(HTML_ENTITIES, ENT_QUOTES | ENT_HTML5, 'UTF-8') as $char => $entity) {
+                $codepoints = array_map(fn (string $c) => '&#'.mb_ord($c, 'UTF-8').';', mb_str_split($char, 1, 'UTF-8'));
+                $map[substr($entity, 1, -1)] = implode('', $codepoints);
+            }
+
+            unset($map['amp'], $map['lt'], $map['gt'], $map['quot'], $map['apos']);
+        }
+
+        return (string) preg_replace_callback(
+            '/&([A-Za-z][A-Za-z0-9]*);/',
+            fn (array $m) => $map[$m[1]] ?? $m[0],
+            $xml
+        );
     }
 
     private function normalize(EntryInterface $entry, string $feedUrl): ?FeedItemData
