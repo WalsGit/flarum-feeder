@@ -1,0 +1,3 @@
+walsgit-feeder:
+  admin:
+    description: Importez des flux RSS et Atom sous forme de discussions.

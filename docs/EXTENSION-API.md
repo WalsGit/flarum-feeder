@@ -1,0 +1,194 @@
+# Feeder extension API
+
+Status: **draft** (stabilized at v0.1). Until then, names and signatures may change; every change is made here first.
+
+`walsgit/flarum-feeder` exposes a small public contract so other extensions can filter, transform and publish feed items without patching it. Anything not listed here is internal and may change at any time.
+
+Namespace prefix below: `Walsgit\Feeder`.
+
+## Versioning rules
+
+- Additive changes (new event, new optional property, new extender method) are allowed in minor versions.
+- Renaming or removing a hook, changing a signature, or changing when a hook fires is a **breaking change**: major version, changelog entry, and an update of this file in the same commit.
+- Each hook below lists its stability: `draft`, `stable` or `planned`.
+
+## Processing pipeline
+
+For each feed run:
+
+```
+fetch (conditional GET) → parse → normalize to FeedItemData
+  → skip known guid_hash
+  → FeedItemFetched
+  → FeedItemFiltering          (cancellable)
+  → store feed item (status pending, or filtered if cancelled)
+  → build PublishPayload
+  → BeforePublish              (mutable payload)
+  → Publisher::publish()
+  → store result (status published, or failed)
+  → ItemPublished
+```
+
+Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Keep listeners fast and side-effect free until `ItemPublished`.
+
+## Data objects
+
+### `Data\FeedItemData` (immutable, draft)
+
+Normalized feed entry, independent of the parsing library.
+
+| Property | Type | Notes |
+|---|---|---|
+| `guid` | `string` | Item guid, or normalized URL when the feed has none. |
+| `guidHash` | `string` | sha256 of `guid`, 64 chars. |
+| `url` | `?string` | Link to the source (`http`/`https` only). |
+| `title` | `string` | Plain text, trimmed, length-capped. |
+| `author` | `?string` | Plain text. |
+| `contentHtml` | `?string` | Raw HTML from the feed. **Untrusted**: never output it as is. |
+| `summaryHtml` | `?string` | Raw summary/description HTML. Untrusted. |
+| `imageUrl` | `?string` | Enclosure or media thumbnail, if any. |
+| `categories` | `string[]` | Feed categories. |
+| `publishedAt` | `?DateTimeImmutable` | |
+| `updatedAt` | `?DateTimeImmutable` | |
+| `contentHash` | `string` | sha256 of title + content, for update detection. |
+
+### `Data\PublishPayload` (mutable, draft)
+
+What a publisher will publish. Built by the free extension from the feed and the item (excerpt or full content according to the feed's copyright setting), then passed to `BeforePublish`.
+
+| Property | Type | Notes |
+|---|---|---|
+| `title` | `string` | Discussion title. |
+| `content` | `string` | **Markdown**, already sanitized. If you set it from feed HTML, run it through `Content\ContentConverter` first. |
+| `tagIds` | `int[]` | From the feed. Ignored when `flarum/tags` is disabled. |
+| `actor` | `User` | The feed's author. Permission checks run as this user. |
+| `meta` | `array` | Free-form, namespaced keys (`pro.*`), for data passed between listeners and the publisher. Not persisted. |
+
+## Events
+
+All in `Walsgit\Feeder\Event`. Listen with Flarum's `Extend\Event`:
+
+```php
+(new Extend\Event())->listen(\Walsgit\Feeder\Event\FeedItemFiltering::class, MyFilter::class),
+```
+
+### `FeedItemFetched` (draft)
+
+Fired once per **new** item (not already imported), before filtering. Informational: for statistics or logging.
+
+- `Feed $feed`
+- `FeedItemData $item`
+
+### `FeedItemFiltering` (draft, cancellable)
+
+Decide whether the item is imported.
+
+- `Feed $feed`
+- `FeedItemData $item`
+- `cancel(string $reason): void`: the item is stored with status `filtered` and the reason, so it is never fetched again.
+- `isCancelled(): bool`, `getReason(): ?string`
+
+Several listeners may run; the first `cancel()` wins and later listeners still see `isCancelled()`.
+
+### `BeforePublish` (draft, mutable)
+
+Last chance to change what gets published.
+
+- `Feed $feed`
+- `FeedItem $feedItem` (stored row, status `pending`)
+- `FeedItemData $item`
+- `PublishPayload $payload`: modify it in place (title, content, tags, meta).
+
+### `ItemPublished` (draft)
+
+Fired after a successful publication and after the item row was updated.
+
+- `Feed $feed`
+- `FeedItem $feedItem` (status `published`, `discussion_id` / `post_id` set)
+- `PublishResult $result`
+
+## Publishers
+
+### `Publisher\Publisher` interface (draft)
+
+```php
+interface Publisher
+{
+    /** Unique key stored in walsgit_feeder_feeds.publisher, e.g. "discussion". */
+    public static function key(): string;
+
+    /** Throw a PublishException to mark the item as failed with a message. */
+    public function publish(Feed $feed, FeedItem $feedItem, PublishPayload $payload): PublishResult;
+}
+```
+
+`PublishResult` carries `?int $discussionId` and `?int $postId`.
+
+Publishers must create content through Flarum's internal API (`Flarum\Api\JsonApi`), as the given actor, never by direct database writes.
+
+### `Publisher\DiscussionPublisher` (draft)
+
+Default publisher (key `discussion`): creates one discussion per item with the payload's title, content and tags.
+
+### Registering a publisher
+
+Through the Feeder extender (resolved from the container, so constructor injection works):
+
+```php
+use Walsgit\Feeder\Extend\Feeder;
+
+return [
+    (new Feeder())->publisher(PostPublisher::class),
+];
+```
+
+An unknown publisher key on a feed (for example the providing extension was disabled) marks the run as failed with a clear error; items are not lost and are retried once the publisher is back.
+
+## Feed settings (`settings` JSON column)
+
+`walsgit_feeder_feeds.settings` holds options owned by other extensions, so they never need a migration on the feeder tables.
+
+- Keys are grouped by **namespace**: `{"pro": {"mode": "posts", "target_discussion_id": 12}}`.
+- The free extension owns no namespace in this column (its own options are real columns).
+- Writes through the API are validated. A namespace without a registered validator is rejected.
+- Read with `$feed->setting('pro.mode', $default)`; write with `$feed->setSetting('pro.mode', 'posts')`.
+
+Register a validator for your namespace:
+
+```php
+(new Feeder())->settings('pro', ProFeedSettingsValidator::class),
+```
+
+The validator receives the namespace's array and the feed, returns the cleaned array, and throws `Flarum\Foundation\ValidationException` on invalid input. Unknown keys inside the namespace should be rejected (whitelist).
+
+The `settings` attribute is exposed on the feed API resource to admins only.
+
+## Admin feed form (ItemList)
+
+The feed edit modal builds its fields from an `ItemList`, so other extensions add fields with `extend()`:
+
+```ts
+import { extend } from 'flarum/common/extend';
+import EditFeedModal from 'ext:walsgit/flarum-feeder/admin/components/EditFeedModal';
+
+extend(EditFeedModal.prototype, 'fields', function (items) {
+  items.add('pro-mode', <ModeSelect state={this.settings('pro')} />, 50);
+});
+```
+
+- `fields(): ItemList<Mithril.Children>`: core fields use priorities 100 (URL) down to 10 (enabled toggle); leave gaps for others.
+- `settings(namespace): object`: a reactive object for that namespace, sent back as `settings[namespace]` on save.
+- `data(): object` may be extended to add attributes to the save request.
+- The publisher select lists every registered publisher (labels from the locale key `<extension-id>.admin.publishers.<key>`).
+
+## Planned hooks (not implemented yet)
+
+Needed by premium features. Each one is added here and in the free extension **before** the feature using it.
+
+| Hook | For | Idea |
+|---|---|---|
+| `BeforePublish::defer(DateTimeInterface $until)` + a `feeder:publish-pending` run | Rate limits, spreading publications | Item stays `pending` with `publish_after`. |
+| `FeedItemChanged` | Lifecycle: update the discussion when the source changes | Fired when a known `guid_hash` comes back with a new `contentHash`. |
+| `FeedRequesting` (mutable request options) | Authenticated feeds (basic auth, headers), presets | Add headers/credentials; the SSRF checks still apply. |
+| `FeedIngestor` service | WebSub push, OPML import | Public entry point to push parsed items into the pipeline without a fetch. |
+| Per-feed `interval_minutes` resolver | Per-feed frequency | Already a column; expose a hook only if needed. |

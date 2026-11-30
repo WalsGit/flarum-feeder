@@ -1,0 +1,104 @@
+{
+    "name": "walsgit/flarum-feeder",
+    "description": "Import RSS and Atom feeds into your Flarum forum: each new feed item becomes a discussion.",
+    "keywords": [
+        "flarum",
+        "extension",
+        "rss",
+        "atom",
+        "feed",
+        "import"
+    ],
+    "type": "flarum-extension",
+    "license": "MIT",
+    "homepage": "https://github.com/WalsGit/flarum-feeder",
+    "require": {
+        "flarum/core": "^2.0"
+    },
+    "suggest": {
+        "flarum/tags": "Assign tags to the discussions created from each feed."
+    },
+    "authors": [
+        {
+            "name": "Wa!id",
+            "homepage": "https://discuss.flarum.org/u/Walid",
+            "role": "Developer"
+        }
+    ],
+    "funding": [
+        {
+            "type": "website",
+            "url": "https://walsgit.github.io/Donations/"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/WalsGit/flarum-feeder/issues",
+        "source": "https://github.com/WalsGit/flarum-feeder"
+    },
+    "autoload": {
+        "psr-4": {
+            "Walsgit\\Feeder\\": "src/"
+        }
+    },
+    "extra": {
+        "flarum-extension": {
+            "title": "Feeder",
+            "category": "feature",
+            "icon": {
+                "name": "fas fa-rss",
+                "color": "#fff",
+                "backgroundColor": "#008e97"
+            }
+        },
+        "flarum-cli": {
+            "modules": {
+                "admin": true,
+                "forum": false,
+                "js": true,
+                "jsCommon": true,
+                "css": true,
+                "locale": true,
+                "gitConf": true,
+                "githubActions": true,
+                "prettier": true,
+                "typescript": true,
+                "bundlewatch": false,
+                "frontendTesting": true,
+                "backendTesting": true,
+                "phpstan": true,
+                "editorConfig": true,
+                "styleci": false
+            }
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "autoload-dev": {
+        "psr-4": {
+            "Walsgit\\Feeder\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@test:unit",
+            "@test:integration"
+        ],
+        "test:unit": "phpunit -c tests/phpunit.unit.xml",
+        "test:integration": "phpunit -c tests/phpunit.integration.xml",
+        "test:setup": "@php tests/integration/setup.php",
+        "analyse:phpstan": "phpstan analyse",
+        "clear-cache:phpstan": "phpstan clear-result-cache"
+    },
+    "scripts-descriptions": {
+        "test": "Runs all tests.",
+        "test:unit": "Runs all unit tests.",
+        "test:integration": "Runs all integration tests.",
+        "test:setup": "Sets up a database for use with integration tests. Execute this only once.",
+        "analyse:phpstan": "Run static analysis"
+    },
+    "require-dev": {
+        "flarum/testing": "^2.0",
+        "flarum/phpstan": "^2.0",
+        "flarum/tags": "^2.0"
+    }
+}
