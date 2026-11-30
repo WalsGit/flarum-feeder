@@ -1,0 +1,128 @@
+<?php
+
+/*
+ * This file is part of walsgit/flarum-feeder.
+ *
+ * Copyright (c) 2026 Wa!id.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace Walsgit\Feeder\Tests\unit\Parser;
+
+use Flarum\Testing\unit\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Walsgit\Feeder\Data\FeedItemData;
+use Walsgit\Feeder\Parser\FeedParseException;
+use Walsgit\Feeder\Parser\FeedParser;
+
+class FeedParserTest extends TestCase
+{
+    /**
+     * @return list<FeedItemData>
+     */
+    private function parse(string $fixture, string $feedUrl = 'https://example.com/feed.xml'): array
+    {
+        return (new FeedParser())->parse((string) file_get_contents(__DIR__."/../../fixtures/feeds/$fixture"), $feedUrl);
+    }
+
+    public function test_rss2_entries_are_normalized(): void
+    {
+        [$first, $second, $third] = $this->parse('rss2.xml');
+
+        $this->assertSame('urn:example:1', $first->guid);
+        $this->assertSame(hash('sha256', 'urn:example:1'), $first->guidHash);
+        $this->assertSame('First & bold post', $first->title);
+        $this->assertSame('https://example.com/posts/first#comments', $first->url);
+        $this->assertSame('Jane Doe', $first->author);
+        $this->assertStringContainsString('<script>', (string) $first->contentHtml, 'HTML stays raw: sanitizing is done at publication.');
+        $this->assertSame('Short <em>summary</em>', $first->summaryHtml);
+        $this->assertSame('https://example.com/images/first.jpg', $first->imageUrl);
+        $this->assertSame(['News', 'Tech'], $first->categories);
+        $this->assertSame('2026-11-30T10:00:00+00:00', $first->publishedAt?->format(DATE_ATOM));
+        $this->assertSame(64, strlen($first->contentHash));
+
+        $this->assertSame('https://example.com/posts/second', $second->url, 'Relative links are resolved against the feed URL.');
+        $this->assertNull($second->publishedAt, 'An invalid date is treated as missing.');
+
+        $this->assertNull($third->url, 'Only http(s) links are kept.');
+    }
+
+    public function test_rss1_is_supported(): void
+    {
+        [$item] = $this->parse('rss1.xml', 'https://example.org/rss');
+
+        $this->assertSame('RDF item', $item->title);
+        $this->assertSame('https://example.org/a', $item->url);
+        $this->assertSame('https://example.org/a', $item->guid);
+        $this->assertSame('2026-11-29T08:30:00+00:00', $item->publishedAt?->format(DATE_ATOM));
+    }
+
+    public function test_atom_is_supported(): void
+    {
+        [$item] = $this->parse('atom.xml', 'https://example.net/atom');
+
+        $this->assertSame('tag:example.net,2026:entry-1', $item->guid);
+        $this->assertSame('Atom entry', $item->title);
+        $this->assertSame('https://example.net/entry-1', $item->url);
+        $this->assertSame('John Smith', $item->author);
+        $this->assertSame('<p>Atom content</p>', $item->contentHtml);
+        $this->assertSame('Atom summary', $item->summaryHtml);
+        $this->assertSame(['php'], $item->categories);
+        $this->assertSame('2026-11-28T09:00:00+00:00', $item->publishedAt?->format(DATE_ATOM));
+        $this->assertSame('2026-11-30T11:00:00+00:00', $item->updatedAt?->format(DATE_ATOM));
+    }
+
+    public function test_items_without_guid_fall_back_to_the_normalized_link(): void
+    {
+        $items = $this->parse('no-guid.xml');
+
+        $this->assertCount(1, $items, 'An item with neither guid nor link is skipped.');
+        $this->assertSame('https://example.com/Posts/Only', $items[0]->guid);
+    }
+
+    public function test_the_content_hash_changes_with_the_content(): void
+    {
+        [$first, $second] = $this->parse('rss2.xml');
+
+        $this->assertNotSame($first->contentHash, $second->contentHash);
+        $this->assertSame($first->contentHash, $this->parse('rss2.xml')[0]->contentHash);
+    }
+
+    public function test_long_titles_are_capped(): void
+    {
+        $xml = '<?xml version="1.0"?><rss version="2.0"><channel><title>t</title><link>https://example.com/</link><description>d</description>'
+            .'<item><title>'.str_repeat('a', 400).'</title><guid>urn:long</guid></item></channel></rss>';
+
+        [$item] = (new FeedParser())->parse($xml, 'https://example.com/');
+
+        $this->assertSame(FeedParser::MAX_TITLE_LENGTH, mb_strlen($item->title));
+    }
+
+    #[DataProvider('invalidDocuments')]
+    public function test_invalid_documents_are_rejected(string $fixture): void
+    {
+        $this->expectException(FeedParseException::class);
+
+        $this->parse($fixture);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidDocuments(): array
+    {
+        return [
+            'malformed XML' => ['malformed.xml'],
+            'DOCTYPE with external entity (XXE)' => ['doctype-xxe.xml'],
+        ];
+    }
+
+    public function test_non_feed_documents_are_rejected(): void
+    {
+        $this->expectException(FeedParseException::class);
+
+        (new FeedParser())->parse('<html><body>Not a feed</body></html>', 'https://example.com/');
+    }
+}

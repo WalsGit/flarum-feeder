@@ -13,7 +13,8 @@
     "license": "MIT",
     "homepage": "https://github.com/WalsGit/flarum-feeder",
     "require": {
-        "flarum/core": "^2.0"
+        "flarum/core": "^2.0",
+        "laminas/laminas-feed": "^2.27"
     },
     "suggest": {
         "flarum/tags": "Assign tags to the discussions created from each feed."
