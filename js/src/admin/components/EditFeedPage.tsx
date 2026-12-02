@@ -74,7 +74,10 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
             {this.error}
           </Alert>
         )}
-        <Form onsubmit={this.onsubmit.bind(this)}>{this.fields().toArray()}</Form>
+        {/* Flarum's Form is a <div>: the <form> makes the submit button submit. */}
+        <form onsubmit={this.onsubmit.bind(this)}>
+          <Form>{this.fields().toArray()}</Form>
+        </form>
       </div>
     );
   }

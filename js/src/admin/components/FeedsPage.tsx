@@ -177,14 +177,14 @@ export default class FeedsPage extends ExtensionPage {
           {error && <div className="helpText wfd-error">{error}</div>}
         </td>
         <td>
-          <Button className="Button Button--link" onclick={() => this.go('items', feed)}>
-            {t('items_link', { count: feed.itemCount() })}
-          </Button>
-          {feed.failedItemCount() > 0 && (
-            <div className="wfd-failed">
+          <div className="wfd-items">
+            <Button className="Button Button--link" onclick={() => this.go('items', feed)}>
+              {t('items_link', { count: feed.itemCount() })}
+            </Button>
+            {feed.failedItemCount() > 0 && [
               <span className="wfd-error">
                 <i className="fas fa-exclamation-triangle" aria-hidden="true" /> {t('failed_items', { count: feed.failedItemCount() })}
-              </span>
+              </span>,
               <Button
                 className="Button Button--link"
                 icon="fas fa-redo"
@@ -192,9 +192,9 @@ export default class FeedsPage extends ExtensionPage {
                 onclick={() => this.run(feed, 'retry-failed')}
               >
                 {t('retry_button')}
-              </Button>
-            </div>
-          )}
+              </Button>,
+            ]}
+          </div>
         </td>
         <td className="wfd-actions">
           <Button
