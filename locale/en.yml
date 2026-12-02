@@ -3,7 +3,8 @@ walsgit-feeder:
     description: Import RSS and Atom feeds as discussions.
 
     feeds:
-      heading: Feeds
+      feeds_tab: Feeds
+      settings_tab: Settings
       cron_help: "Feeds are fetched every 5 minutes by Flarum's scheduler: the server needs the cron job <code>* * * * * php flarum schedule:run</code>."
       add_button: Add a feed
       empty: No feed yet.
@@ -17,7 +18,8 @@ walsgit-feeder:
       last_fetched: "Last fetched {time}"
       never_fetched: Never fetched
       fetch_button: Fetch now
-      fetch_done: The feed was fetched.
+      fetch_done: "Feed fetched: {published} published, {failed} failed."
+      retry_button: Retry the failed items
       fetch_failed: "The feed could not be fetched: {error}"
       edit_button: Edit
       delete_button: Delete
@@ -34,7 +36,17 @@ walsgit-feeder:
       author_not_found: "No member named \"{username}\"."
       tags_label: Tags
       tags_help: Tags given to each discussion. The author must be allowed to start discussions in them.
-      no_tags_warning: Without a tag, the discussions will most likely be refused while the Tags extension is enabled.
+      choose_tags: Choose tags
+      no_tags_warning: Your forum requires a primary tag on each discussion (Tags settings). Without one, the items of this feed will fail.
+      latest_items_label: Latest items
+      no_items: No item imported yet.
+      status_published: Published
+      status_filtered: Filtered
+      status_failed: Failed
+      status_pending: Pending
+      item_published: "Published {time}"
+      item_fetched: "fetched {time}"
+      item_discussion: "discussion created {time}"
       publisher_label: Publish as
       interval_label: Fetch interval (minutes)
       interval_help: Leave empty to use the default interval set below (minimum 5).

@@ -15,6 +15,7 @@ const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.adm
  */
 export default class FeedsPage extends ExtensionPage {
   loadingFeeds = true;
+  tab: 'feeds' | 'settings' = 'feeds';
   /** IDs of the feeds being fetched now. */
   fetching = new Set<string>();
 
@@ -38,17 +39,26 @@ export default class FeedsPage extends ExtensionPage {
   content(vnode: Mithril.VnodeDOM<any, this>) {
     return (
       <>
-        <div className="FeederFeeds wfd-feeds">
-          <div className="container">
-            <h3 className="ExtensionPage-subHeader">{t('heading')}</h3>
-            <p className="helpText">{t('cron_help', { code: <code /> })}</p>
-            {this.feedList()}
-            <Button className="Button Button--primary" icon="fas fa-plus" onclick={() => this.edit()}>
-              {t('add_button')}
+        <div className="container wfd-tabs">
+          {(['feeds', 'settings'] as const).map((tab) => (
+            <Button className={`Button ${this.tab === tab ? 'Button--primary' : ''}`} onclick={() => (this.tab = tab)}>
+              {t(`${tab}_tab`)}
             </Button>
-          </div>
+          ))}
         </div>
-        {super.content(vnode)}
+        {this.tab === 'settings' ? (
+          super.content(vnode)
+        ) : (
+          <div className="wfd-feeds">
+            <div className="container">
+              <p className="helpText">{t('cron_help', { code: <code /> })}</p>
+              {this.feedList()}
+              <Button className="Button Button--primary" icon="fas fa-plus" onclick={() => this.edit()}>
+                {t('add_button')}
+              </Button>
+            </div>
+          </div>
+        )}
       </>
     );
   }
@@ -81,9 +91,12 @@ export default class FeedsPage extends ExtensionPage {
 
     return (
       <tr className={feed.isEnabled() ? '' : 'wfd-feed--disabled'}>
-        <td>
-          <strong>{feed.title() || feed.url()}</strong>
-          <div className="helpText wfd-feed-url">{feed.url()}</div>
+        <td className="wfd-feed-name">
+          {this.favicon(feed)}
+          <div>
+            <strong>{feed.title() || feed.url()}</strong>
+            <div className="helpText wfd-feed-url">{feed.url()}</div>
+          </div>
         </td>
         <td>
           <div>
@@ -95,6 +108,18 @@ export default class FeedsPage extends ExtensionPage {
         <td>
           {feed.itemCount()}
           {feed.failedItemCount() > 0 && <span className="wfd-feed-error"> ({t('failed_items', { count: feed.failedItemCount() })})</span>}
+          {feed.failedItemCount() > 0 && (
+            <div>
+              <Button
+                className="Button Button--link"
+                icon="fas fa-redo"
+                loading={this.fetching.has(feed.id()!)}
+                onclick={() => this.run(feed, 'retry-failed')}
+              >
+                {t('retry_button')}
+              </Button>
+            </div>
+          )}
         </td>
         <td className="wfd-feed-actions">
           <Button
@@ -103,7 +128,7 @@ export default class FeedsPage extends ExtensionPage {
             aria-label={extractText(t('fetch_button'))}
             title={extractText(t('fetch_button'))}
             loading={this.fetching.has(feed.id()!)}
-            onclick={() => this.fetchNow(feed)}
+            onclick={() => this.run(feed, 'fetch')}
           />
           <Button
             className="Button Button--icon"
@@ -128,17 +153,53 @@ export default class FeedsPage extends ExtensionPage {
     app.modal.show(EditFeedModal, { feed, onsave: () => m.redraw() });
   }
 
-  fetchNow(feed: Feed) {
+  /**
+   * The site's /favicon.ico, loaded by the admin's browser; the RSS icon when there is none.
+   */
+  favicon(feed: Feed): Mithril.Children {
+    let origin = '';
+
+    try {
+      origin = new URL(feed.url()).origin;
+    } catch {
+      // Invalid URL: the fallback icon is shown.
+    }
+
+    return (
+      <span className="wfd-favicon">
+        <i className="fas fa-rss" aria-hidden="true" />
+        {origin && (
+          <img
+            src={`${origin}/favicon.ico`}
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            onload={(e: Event) => ((e.target as HTMLElement).previousElementSibling as HTMLElement).remove()}
+            onerror={(e: Event) => (e.target as HTMLElement).remove()}
+          />
+        )}
+      </span>
+    );
+  }
+
+  /**
+   * Runs the feed now (`fetch`), or retries its failed items (`retry-failed`), then reports what changed.
+   */
+  run(feed: Feed, action: 'fetch' | 'retry-failed') {
+    const before = { items: feed.itemCount() - feed.failedItemCount(), failed: feed.failedItemCount() };
     this.fetching.add(feed.id()!);
 
     app
-      .request<any>({ method: 'POST', url: `${app.forum.attribute('apiUrl')}/walsgit-feeder-feeds/${feed.id()}/fetch` })
+      .request<any>({ method: 'POST', url: `${app.forum.attribute('apiUrl')}/walsgit-feeder-feeds/${feed.id()}/${action}` })
       .then((payload) => {
         app.store.pushPayload(payload);
-        const updated = app.store.getById<Feed>('walsgit-feeder-feeds', feed.id()!);
+        const error = feed.lastError();
+        const published = feed.itemCount() - feed.failedItemCount() - before.items;
+        const failed = action === 'retry-failed' ? feed.failedItemCount() : feed.failedItemCount() - before.failed;
+
         app.alerts.show(
-          { type: updated?.lastError() ? 'error' : 'success' },
-          updated?.lastError() ? t('fetch_failed', { error: updated.lastError() }) : t('fetch_done')
+          { type: error || failed > 0 ? 'error' : 'success' },
+          error ? t('fetch_failed', { error }) : t('fetch_done', { published, failed })
         );
       })
       .finally(() => {

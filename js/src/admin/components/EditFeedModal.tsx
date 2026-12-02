@@ -7,11 +7,16 @@ import FormModal, { IFormModalAttrs } from 'flarum/common/components/FormModal';
 import Select from 'flarum/common/components/Select';
 import Switch from 'flarum/common/components/Switch';
 import type User from 'flarum/common/models/User';
+import humanTime from 'flarum/common/utils/humanTime';
+import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
+import TagSelectionModal from 'ext:flarum/tags/common/components/TagSelectionModal';
+import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 import extractText from 'flarum/common/utils/extractText';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
+import type FeedItem from '../../common/models/FeedItem';
 
 export interface IEditFeedModalAttrs extends IFormModalAttrs {
   feed?: Feed;
@@ -36,6 +41,8 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
   fullContent!: Stream<boolean>;
   isEnabled!: Stream<boolean>;
 
+  loadingItems = false;
+
   /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
   protected settingsState: Record<string, Record<string, unknown>> = {};
 
@@ -55,6 +62,17 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
 
     if (this.tagsEnabled()) {
       app.store.find('tags').then(() => m.redraw());
+    }
+
+    if (this.feed.exists) {
+      this.loadingItems = true;
+      app.store
+        .find<Feed>('walsgit-feeder-feeds', this.feed.id()!, { include: 'latestItems.discussion' })
+        .catch(() => {})
+        .then(() => {
+          this.loadingItems = false;
+          m.redraw();
+        });
     }
   }
 
@@ -184,6 +202,10 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
       10
     );
 
+    if (this.feed.exists) {
+      items.add('items', this.itemsField(), 5);
+    }
+
     items.add(
       'submit',
       <div className="Form-group Form-controls">
@@ -197,28 +219,103 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     return items;
   }
 
-  tagsField(): Mithril.Children {
-    const tags = app.store.all<any>('tags').sort((a, b) => (a.position() ?? 999) - (b.position() ?? 999));
-    const selected: number[] = this.tagIds();
+  /**
+   * The forum's own tag rules (Tags settings), applied by Flarum's tag selector.
+   */
+  tagLimits() {
+    const setting = (key: string) => parseInt(String(app.data.settings[`flarum-tags.${key}`] ?? '0'), 10) || 0;
 
-    const toggle = (id: number) => this.tagIds(selected.includes(id) ? selected.filter((i) => i !== id) : [...selected, id]);
+    return {
+      min: { primary: setting('min_primary_tags'), secondary: setting('min_secondary_tags') },
+      max: { primary: setting('max_primary_tags'), secondary: setting('max_secondary_tags') },
+    };
+  }
+
+  tagsField(): Mithril.Children {
+    const selected = this.tagIds()
+      .map((id: number) => app.store.getById<any>('tags', String(id)))
+      .filter(Boolean);
 
     return (
       <div className="Form-group">
         <label>{t('tags_label')}</label>
         <div className="helpText">{t('tags_help')}</div>
-        <div className="EditFeedModal-tags">
-          {tags.map((tag) => (
-            <label className="checkbox">
-              <input type="checkbox" checked={selected.includes(Number(tag.id()))} onchange={() => toggle(Number(tag.id()))} />
-              {tag.name()}
-            </label>
-          ))}
-        </div>
-        {selected.length === 0 && (
+        <Button className="Button EditFeedModal-tags" onclick={() => this.chooseTags(selected)}>
+          {selected.length ? tagsLabel(selected) : t('choose_tags')}
+        </Button>
+        {selected.length === 0 && this.tagLimits().min.primary > 0 && (
           <Alert type="warning" dismissible={false}>
             {t('no_tags_warning')}
           </Alert>
+        )}
+      </div>
+    );
+  }
+
+  chooseTags(selected: any[]) {
+    app.modal.show(
+      TagSelectionModal,
+      {
+        selectedTags: selected,
+        limits: this.tagLimits(),
+        requireParentTag: true,
+        onsubmit: (tags: any[]) => {
+          this.tagIds(tags.map((tag) => Number(tag.id())));
+          m.redraw();
+        },
+      },
+      true
+    );
+  }
+
+  /**
+   * The last imported items, with their discussion.
+   */
+  itemsField(): Mithril.Children {
+    const items = (this.feed.latestItems() || []).filter(Boolean) as FeedItem[];
+    const baseUrl = app.forum.attribute<string>('baseUrl');
+
+    return (
+      <div className="Form-group">
+        <label>{t('latest_items_label')}</label>
+        {this.loadingItems ? (
+          <LoadingIndicator size="small" display="inline" />
+        ) : !items.length ? (
+          <div className="helpText">{t('no_items')}</div>
+        ) : (
+          <ul className="EditFeedModal-items">
+            {items.map((item) => {
+              const discussion = item.discussion();
+
+              return (
+                <li>
+                  <div>
+                    <span className={`EditFeedModal-itemStatus EditFeedModal-itemStatus--${item.status()}`}>{t(`status_${item.status()}`)}</span>{' '}
+                    {item.url() ? (
+                      <a href={item.url()!} target="_blank" rel="noopener noreferrer nofollow">
+                        {item.title() || item.url()}
+                      </a>
+                    ) : (
+                      item.title()
+                    )}
+                  </div>
+                  <div className="helpText">
+                    {item.sourcePublishedAt() && t('item_published', { time: humanTime(item.sourcePublishedAt()!) })}
+                    {item.createdAt() && <> · {t('item_fetched', { time: humanTime(item.createdAt()!) })}</>}
+                    {discussion && (
+                      <>
+                        {' · '}
+                        <a href={`${baseUrl}/d/${discussion.id()}`} target="_blank" rel="noopener">
+                          {t('item_discussion', { time: humanTime(discussion.createdAt()!) })}
+                        </a>
+                      </>
+                    )}
+                  </div>
+                  {item.error() && <div className="helpText wfd-feed-error">{item.error()}</div>}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     );

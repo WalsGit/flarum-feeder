@@ -187,4 +187,47 @@ class FeedApiTest extends TestCase
         $this->assertSame(3, FeedItem::query()->where('feed_id', 1)->where('status', 'published')->count(), (string) Feed::query()->find(1)?->last_error.' '.FeedItem::query()->value('error'));
         $this->assertSame(3, json_decode((string) $response->getBody(), true)['data']['attributes']['itemCount']);
     }
+
+    private function mockFeedResponse(): void
+    {
+        $this->app();
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler([
+            new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml')),
+        ]))]);
+        $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher($client));
+    }
+
+    public function test_retry_failed_imports_the_failed_items_again(): void
+    {
+        $this->prepareDatabase([
+            FeedItem::class => [
+                ['id' => 1, 'feed_id' => 1, 'guid' => 'urn:example:1', 'guid_hash' => hash('sha256', 'urn:example:1'), 'status' => 'failed', 'error' => 'Validation failed'],
+            ],
+        ]);
+        $this->mockFeedResponse();
+
+        $this->assertSame(403, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 2]))->getStatusCode());
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(0, FeedItem::query()->where('status', 'failed')->count());
+        $this->assertSame(3, FeedItem::query()->where('status', 'published')->count());
+    }
+
+    public function test_feed_includes_its_latest_items_with_their_discussion(): void
+    {
+        $this->mockFeedResponse();
+        $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 1]));
+
+        $response = $this->send($this->request('GET', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1])->withQueryParams(['include' => 'latestItems.discussion']));
+        $body = json_decode((string) $response->getBody(), true);
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertCount(3, $body['data']['relationships']['latestItems']['data']);
+
+        $types = array_count_values(array_column($body['included'], 'type'));
+        $this->assertSame(3, $types['walsgit-feeder-items']);
+        $this->assertSame(3, $types['discussions']);
+    }
 }

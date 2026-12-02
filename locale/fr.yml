@@ -3,7 +3,8 @@ walsgit-feeder:
     description: Importez des flux RSS et Atom sous forme de discussions.
 
     feeds:
-      heading: Flux
+      feeds_tab: Flux
+      settings_tab: Réglages
       cron_help: "Les flux sont récupérés toutes les 5 minutes par le planificateur de Flarum : le serveur doit avoir la tâche cron <code>* * * * * php flarum schedule:run</code>."
       add_button: Ajouter un flux
       empty: Aucun flux pour le moment.
@@ -17,7 +18,8 @@ walsgit-feeder:
       last_fetched: "Récupéré {time}"
       never_fetched: Jamais récupéré
       fetch_button: Récupérer maintenant
-      fetch_done: Le flux a été récupéré.
+      fetch_done: "Flux récupéré : {published} publié(s), {failed} en échec."
+      retry_button: Relancer les articles en échec
       fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
       edit_button: Modifier
       delete_button: Supprimer
@@ -34,7 +36,17 @@ walsgit-feeder:
       author_not_found: "Aucun membre nommé « {username} »."
       tags_label: Tags
       tags_help: Tags donnés à chaque discussion. L'auteur doit avoir le droit d'y lancer des discussions.
-      no_tags_warning: Sans tag, les discussions seront très probablement refusées tant que l'extension Tags est active.
+      choose_tags: Choisir les tags
+      no_tags_warning: Votre forum exige un tag principal sur chaque discussion (réglages des tags). Sans tag, les articles de ce flux échoueront.
+      latest_items_label: Derniers articles
+      no_items: Aucun article importé pour le moment.
+      status_published: Publié
+      status_filtered: Filtré
+      status_failed: En échec
+      status_pending: En attente
+      item_published: "Publié {time}"
+      item_fetched: "récupéré {time}"
+      item_discussion: "discussion créée {time}"
       publisher_label: Publier comme
       interval_label: Intervalle de récupération (minutes)
       interval_help: Laissez vide pour utiliser l'intervalle par défaut réglé plus bas (minimum 5).

@@ -16,6 +16,7 @@ use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Schema;
 use Flarum\Extend;
 use Illuminate\Console\Scheduling\Event;
+use Walsgit\Feeder\Api\FeedItemResource;
 use Walsgit\Feeder\Api\FeedResource;
 use Walsgit\Feeder\Console\FetchFeedsCommand;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
@@ -31,6 +32,7 @@ return [
 
     // Admin-only API: /api/walsgit-feeder-feeds
     new Extend\ApiResource(FeedResource::class),
+    new Extend\ApiResource(FeedItemResource::class),
 
     // The publisher keys, for the admin feed form only.
     (new Extend\ApiResource(ForumResource::class))

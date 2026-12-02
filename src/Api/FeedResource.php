@@ -72,29 +72,43 @@ class FeedResource extends AbstractDatabaseResource
             Endpoint\Create::make()->admin(),
             Endpoint\Update::make()->admin(),
             Endpoint\Delete::make()->admin(),
-            // Runs the feed now, in this request (no sub-process), ignoring its schedule and HTTP cache.
             Endpoint\Endpoint::make('fetch')
                 ->route('POST', '/{id}/fetch')
+                ->admin()
+                ->action(fn (FlarumContext $context) => $this->runNow($context->model, $context)),
+            // Forgets the failed items, then runs the feed: those still in it are imported again.
+            Endpoint\Endpoint::make('retryFailed')
+                ->route('POST', '/{id}/retry-failed')
                 ->admin()
                 ->action(function (FlarumContext $context) {
                     /** @var Feed $feed */
                     $feed = $context->model;
-                    $lock = $this->cache->lock("walsgit-feeder.fetch.$feed->id", 300);
+                    $feed->items()->where('status', FeedItem::STATUS_FAILED)->delete();
 
-                    if (! $lock->get()) {
-                        throw new ValidationException(['feed' => 'This feed is already being fetched.']);
-                    }
-
-                    try {
-                        $this->container->make(FeedProcessor::class)->process($feed, true);
-                    } finally {
-                        $lock->release();
-                    }
-
-                    // Fresh counts for the response.
-                    return $this->query($context)->findOrFail($feed->id);
+                    return $this->runNow($feed, $context);
                 }),
         ];
+    }
+
+    /**
+     * Runs the feed in this request (no sub-process), ignoring its schedule and HTTP cache.
+     */
+    private function runNow(Feed $feed, FlarumContext $context): Feed
+    {
+        $lock = $this->cache->lock("walsgit-feeder.fetch.$feed->id", 300);
+
+        if (! $lock->get()) {
+            throw new ValidationException(['feed' => 'This feed is already being fetched.']);
+        }
+
+        try {
+            $this->container->make(FeedProcessor::class)->process($feed, true);
+        } finally {
+            $lock->release();
+        }
+
+        // Fresh counts for the response.
+        return $this->query($context)->findOrFail($feed->id);
     }
 
     public function fields(): array
@@ -154,6 +168,12 @@ class FeedResource extends AbstractDatabaseResource
             Schema\Integer::make('failedItemCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
             Schema\DateTime::make('createdAt')->property('created_at'),
+
+            // The last imported items, for the edit form (include=latestItems.discussion).
+            Schema\Relationship\ToMany::make('latestItems')
+                ->type('walsgit-feeder-items')
+                ->includable()
+                ->get(fn (Feed $feed) => $feed->items()->orderByDesc('id')->limit(10)->get()->all()),
 
             Schema\Relationship\ToOne::make('user')
                 ->type('users')

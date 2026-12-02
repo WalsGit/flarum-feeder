@@ -1,5 +1,6 @@
 import Model from 'flarum/common/Model';
 import type User from 'flarum/common/models/User';
+import type FeedItem from './FeedItem';
 
 /**
  * A feed, as served by the admin-only `walsgit-feeder-feeds` API resource.
@@ -46,6 +47,9 @@ export default class Feed extends Model {
   }
   failedItemCount() {
     return Model.attribute<number>('failedItemCount').call(this);
+  }
+  latestItems() {
+    return Model.hasMany<FeedItem>('latestItems').call(this);
   }
   user() {
     return Model.hasOne<User>('user').call(this);
