@@ -32,6 +32,9 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
 
     return (
       <div className="FeedItemsPage">
+        <Button className="Button Button--link wfd-back" icon="fas fa-arrow-left" onclick={() => this.attrs.onback?.()}>
+          {t('back_button')}
+        </Button>
         <h3>{t('title', { feed: feed.title() || feed.url() })}</h3>
         <p className="helpText">{t('help')}</p>
         {!items.length ? (

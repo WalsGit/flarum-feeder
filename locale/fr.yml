@@ -24,6 +24,9 @@ walsgit-feeder:
       fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
       edit_button: Modifier
       delete_button: Supprimer
+      items_button: Articles importés
+      back_button: Retour aux flux
+      saved: Le flux a été enregistré.
       delete_confirmation: "Supprimer le flux « {title} » ? Les discussions déjà créées sont conservées."
 
     edit_feed:

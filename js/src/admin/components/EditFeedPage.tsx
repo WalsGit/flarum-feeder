@@ -65,6 +65,9 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   view() {
     return (
       <div className="EditFeedPage">
+        <Button className="Button Button--link wfd-back" icon="fas fa-arrow-left" onclick={() => this.attrs.oncancel?.()}>
+          {app.translator.trans('walsgit-feeder.admin.feeds.back_button')}
+        </Button>
         <h3>{this.feed.exists ? t('edit_title') : t('create_title')}</h3>
         {this.error && (
           <Alert type="error" dismissible={false}>

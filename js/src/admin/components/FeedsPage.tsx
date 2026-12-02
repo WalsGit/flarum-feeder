@@ -73,7 +73,7 @@ export default class FeedsPage extends ExtensionPage {
     const feedId = m.route.param('feed');
 
     if (tab === 'edit' && !feedId) {
-      return <EditFeedPage key="new" onsave={() => this.go('feeds')} oncancel={() => this.go('feeds')} />;
+      return <EditFeedPage key="new" onsave={() => this.saved()} oncancel={() => this.go('feeds')} />;
     }
 
     if ((tab === 'edit' || tab === 'items') && feedId) {
@@ -95,13 +95,18 @@ export default class FeedsPage extends ExtensionPage {
       if (!feed || this.loadingFeeds) return <LoadingIndicator />;
 
       return tab === 'edit' ? (
-        <EditFeedPage key={feedId} feed={feed} onsave={() => this.go('feeds')} oncancel={() => this.go('feeds')} />
+        <EditFeedPage key={feedId} feed={feed} onsave={() => this.saved()} oncancel={() => this.go('feeds')} />
       ) : (
         <FeedItemsPage feed={feed} onback={() => this.go('feeds')} />
       );
     }
 
     return this.feedsContent();
+  }
+
+  saved() {
+    app.alerts.show({ type: 'success' }, t('saved'));
+    this.go('feeds');
   }
 
   settingsContent(): Mithril.Children {
@@ -190,6 +195,13 @@ export default class FeedsPage extends ExtensionPage {
           )}
         </td>
         <td className="wfd-actions">
+          <Button
+            className="Button Button--icon"
+            icon="fas fa-list"
+            aria-label={extractText(t('items_button'))}
+            title={extractText(t('items_button'))}
+            onclick={() => this.go('items', feed)}
+          />
           <Button
             className="Button Button--icon"
             icon="fas fa-sync"

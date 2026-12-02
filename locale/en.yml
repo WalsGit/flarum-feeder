@@ -24,6 +24,9 @@ walsgit-feeder:
       fetch_failed: "The feed could not be fetched: {error}"
       edit_button: Edit
       delete_button: Delete
+      items_button: Imported items
+      back_button: Back to the feeds
+      saved: The feed was saved.
       delete_confirmation: "Delete the feed \"{title}\"? The discussions already created are kept."
 
     edit_feed:
