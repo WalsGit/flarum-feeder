@@ -169,11 +169,11 @@ class FeedResource extends AbstractDatabaseResource
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
             Schema\DateTime::make('createdAt')->property('created_at'),
 
-            // The last imported items, for the edit form (include=latestItems.discussion).
+            // The last 50 imported items, for the admin items page (include=latestItems.discussion).
             Schema\Relationship\ToMany::make('latestItems')
                 ->type('walsgit-feeder-items')
                 ->includable()
-                ->get(fn (Feed $feed) => $feed->items()->orderByDesc('id')->limit(10)->get()->all()),
+                ->get(fn (Feed $feed) => $feed->items()->orderByDesc('id')->limit(50)->get()->all()),
 
             Schema\Relationship\ToOne::make('user')
                 ->type('users')

@@ -1,21 +1,27 @@
 import app from 'flarum/admin/app';
 import ExtensionPage from 'flarum/admin/components/ExtensionPage';
 import Button from 'flarum/common/components/Button';
+import Form from 'flarum/common/components/Form';
 import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import extractText from 'flarum/common/utils/extractText';
 import humanTime from 'flarum/common/utils/humanTime';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
-import EditFeedModal from './EditFeedModal';
+import EditFeedPage from './EditFeedPage';
+import FeedItemsPage from './FeedItemsPage';
 
 const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.admin.feeds.${key}`, params);
 
+type Tab = 'feeds' | 'settings' | 'edit' | 'items';
+
 /**
- * The extension page: the feeds above the usual settings.
+ * The extension page, with a menu like walsgit/recycle-bin: the feeds, one feed's form,
+ * one feed's items, and the settings. The view is kept in the URL (?tab=…&feed=…).
  */
 export default class FeedsPage extends ExtensionPage {
   loadingFeeds = true;
-  tab: 'feeds' | 'settings' = 'feeds';
+  /** The edit/items view whose feed was loaded last (`tab:feedId`). */
+  loadedView = '';
   /** IDs of the feeds being fetched now. */
   fetching = new Set<string>();
 
@@ -36,30 +42,88 @@ export default class FeedsPage extends ExtensionPage {
       });
   }
 
+  go(tab: Tab, feed?: Feed) {
+    this.loadedView = '';
+    m.route.set(app.route('extension', { id: this.extension.id, tab, ...(feed ? { feed: feed.id() } : {}) }));
+  }
+
   content(vnode: Mithril.VnodeDOM<any, this>) {
+    const tab = (m.route.param('tab') as Tab) || 'feeds';
+
     return (
-      <>
-        <div className="container wfd-tabs">
-          {(['feeds', 'settings'] as const).map((tab) => (
-            <Button className={`Button ${this.tab === tab ? 'Button--primary' : ''}`} onclick={() => (this.tab = tab)}>
-              {t(`${tab}_tab`)}
+      <div className="ExtensionPage-settings Feeder">
+        <div className="Feeder-menu">
+          <div className="container">
+            <Button className={`Button ${tab !== 'settings' ? 'item-selected' : ''}`} icon="fas fa-rss" onclick={() => this.go('feeds')}>
+              {t('feeds_tab')}
             </Button>
-          ))}
-        </div>
-        {this.tab === 'settings' ? (
-          super.content(vnode)
-        ) : (
-          <div className="wfd-feeds">
-            <div className="container">
-              <p className="helpText">{t('cron_help', { code: <code /> })}</p>
-              {this.feedList()}
-              <Button className="Button Button--primary" icon="fas fa-plus" onclick={() => this.edit()}>
-                {t('add_button')}
-              </Button>
-            </div>
+            <Button className={`Button ${tab === 'settings' ? 'item-selected' : ''}`} icon="fas fa-cog" onclick={() => this.go('settings')}>
+              {t('settings_tab')}
+            </Button>
           </div>
-        )}
-      </>
+        </div>
+        <div className="container Feeder-container">{this.tabContent(tab, vnode)}</div>
+      </div>
+    );
+  }
+
+  tabContent(tab: Tab, vnode: Mithril.VnodeDOM<any, this>): Mithril.Children {
+    if (tab === 'settings') return this.settingsContent();
+
+    const feedId = m.route.param('feed');
+
+    if (tab === 'edit' && !feedId) {
+      return <EditFeedPage key="new" onsave={() => this.go('feeds')} oncancel={() => this.go('feeds')} />;
+    }
+
+    if ((tab === 'edit' || tab === 'items') && feedId) {
+      const feed = app.store.getById<Feed>('walsgit-feeder-feeds', feedId);
+
+      // Loads the feed with its latest items once each time this view is opened.
+      if (this.loadedView !== `${tab}:${feedId}` && !this.loadingFeeds) {
+        this.loadedView = `${tab}:${feedId}`;
+        this.loadingFeeds = true;
+        app.store
+          .find<Feed>('walsgit-feeder-feeds', feedId, { include: 'user,latestItems.discussion' })
+          .catch(() => {})
+          .then(() => {
+            this.loadingFeeds = false;
+            m.redraw();
+          });
+      }
+
+      if (!feed || this.loadingFeeds) return <LoadingIndicator />;
+
+      return tab === 'edit' ? (
+        <EditFeedPage key={feedId} feed={feed} onsave={() => this.go('feeds')} oncancel={() => this.go('feeds')} />
+      ) : (
+        <FeedItemsPage feed={feed} onback={() => this.go('feeds')} />
+      );
+    }
+
+    return this.feedsContent();
+  }
+
+  settingsContent(): Mithril.Children {
+    const settings = app.registry.getSettings(this.extension.id) || [];
+
+    return (
+      <Form>
+        {settings.map(this.buildSettingComponent.bind(this))}
+        <div className="Form-group Form-controls">{this.submitButton()}</div>
+      </Form>
+    );
+  }
+
+  feedsContent(): Mithril.Children {
+    return (
+      <div className="Feeder-feeds">
+        <p className="helpText">{t('cron_help', { code: <code /> })}</p>
+        {this.feedList()}
+        <Button className="Button Button--primary" icon="fas fa-plus" onclick={() => this.go('edit')}>
+          {t('add_button')}
+        </Button>
+      </div>
     );
   }
 
@@ -68,10 +132,10 @@ export default class FeedsPage extends ExtensionPage {
 
     const feeds = app.store.all<Feed>('walsgit-feeder-feeds').filter((feed) => feed.exists);
 
-    if (!feeds.length) return <p className="wfd-feeds-empty">{t('empty')}</p>;
+    if (!feeds.length) return <p>{t('empty')}</p>;
 
     return (
-      <table className="Table wfd-feeds-table">
+      <table className="wfd-table">
         <thead>
           <tr>
             <th>{t('feed_column')}</th>
@@ -90,26 +154,30 @@ export default class FeedsPage extends ExtensionPage {
     const lastFetched = feed.lastFetchedAt();
 
     return (
-      <tr className={feed.isEnabled() ? '' : 'wfd-feed--disabled'}>
-        <td className="wfd-feed-name">
-          {this.favicon(feed)}
-          <div>
-            <strong>{feed.title() || feed.url()}</strong>
-            <div className="helpText wfd-feed-url">{feed.url()}</div>
+      <tr className={feed.isEnabled() ? '' : 'wfd-disabled'}>
+        <td>
+          <div className="wfd-feed-name">
+            {this.favicon(feed)}
+            <div>
+              <strong>{feed.title() || feed.url()}</strong>
+              <div className="helpText wfd-feed-url">{feed.url()}</div>
+            </div>
           </div>
         </td>
         <td>
           <div>
-            {!feed.isEnabled() ? t('disabled') : error ? <span className="wfd-feed-error">{t('error', { count: feed.errorCount() })}</span> : t('ok')}
+            {!feed.isEnabled() ? t('disabled') : error ? <span className="wfd-error">{t('error', { count: feed.errorCount() })}</span> : t('ok')}
           </div>
           <div className="helpText">{lastFetched ? t('last_fetched', { time: humanTime(lastFetched) }) : t('never_fetched')}</div>
-          {error && <div className="helpText wfd-feed-error">{error}</div>}
+          {error && <div className="helpText wfd-error">{error}</div>}
         </td>
         <td>
-          {feed.itemCount()}
-          {feed.failedItemCount() > 0 && <span className="wfd-feed-error"> ({t('failed_items', { count: feed.failedItemCount() })})</span>}
+          <Button className="Button Button--link" onclick={() => this.go('items', feed)}>
+            {t('items_link', { count: feed.itemCount() })}
+          </Button>
           {feed.failedItemCount() > 0 && (
             <div>
+              <span className="wfd-error">{t('failed_items', { count: feed.failedItemCount() })}</span>{' '}
               <Button
                 className="Button Button--link"
                 icon="fas fa-redo"
@@ -121,7 +189,7 @@ export default class FeedsPage extends ExtensionPage {
             </div>
           )}
         </td>
-        <td className="wfd-feed-actions">
+        <td className="wfd-actions">
           <Button
             className="Button Button--icon"
             icon="fas fa-sync"
@@ -135,7 +203,7 @@ export default class FeedsPage extends ExtensionPage {
             icon="fas fa-pencil-alt"
             aria-label={extractText(t('edit_button'))}
             title={extractText(t('edit_button'))}
-            onclick={() => this.edit(feed)}
+            onclick={() => this.go('edit', feed)}
           />
           <Button
             className="Button Button--icon Button--danger"
@@ -147,10 +215,6 @@ export default class FeedsPage extends ExtensionPage {
         </td>
       </tr>
     );
-  }
-
-  edit(feed?: Feed) {
-    app.modal.show(EditFeedModal, { feed, onsave: () => m.redraw() });
   }
 
   /**
@@ -174,7 +238,7 @@ export default class FeedsPage extends ExtensionPage {
             alt=""
             loading="lazy"
             referrerpolicy="no-referrer"
-            onload={(e: Event) => ((e.target as HTMLElement).previousElementSibling as HTMLElement).remove()}
+            onload={(e: Event) => ((e.target as HTMLElement).previousElementSibling as HTMLElement | null)?.remove()}
             onerror={(e: Event) => (e.target as HTMLElement).remove()}
           />
         )}

@@ -2,26 +2,26 @@ import app from 'flarum/admin/app';
 import isExtensionEnabled from 'flarum/admin/utils/isExtensionEnabled';
 import Alert from 'flarum/common/components/Alert';
 import Button from 'flarum/common/components/Button';
+import Component, { ComponentAttrs } from 'flarum/common/Component';
 import Form from 'flarum/common/components/Form';
-import FormModal, { IFormModalAttrs } from 'flarum/common/components/FormModal';
+import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import Select from 'flarum/common/components/Select';
 import Switch from 'flarum/common/components/Switch';
 import type User from 'flarum/common/models/User';
-import humanTime from 'flarum/common/utils/humanTime';
-import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
-import TagSelectionModal from 'ext:flarum/tags/common/components/TagSelectionModal';
-import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 import extractText from 'flarum/common/utils/extractText';
+import TagSelectionModal from 'ext:flarum/tags/common/components/TagSelectionModal';
+import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
-import type FeedItem from '../../common/models/FeedItem';
 
-export interface IEditFeedModalAttrs extends IFormModalAttrs {
+export interface IEditFeedPageAttrs extends ComponentAttrs {
+  /** The feed to edit; a new one is created when missing. */
   feed?: Feed;
-  /** Called after a successful save. */
-  onsave?: () => void;
+  /** Called with the saved feed. */
+  onsave?: (feed: Feed) => void;
+  oncancel?: () => void;
 }
 
 const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.admin.edit_feed.${key}`, params);
@@ -30,7 +30,7 @@ const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.adm
  * Creates or edits a feed. Other extensions add fields by extending `fields()`, keep
  * their per-feed options in `settings(namespace)`, and add attributes through `data()`.
  */
-export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEditFeedModalAttrs> extends FormModal<CustomAttrs> {
+export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEditFeedPageAttrs> extends Component<CustomAttrs> {
   feed!: Feed;
   url!: Stream<string>;
   feedTitle!: Stream<string>;
@@ -41,7 +41,8 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
   fullContent!: Stream<boolean>;
   isEnabled!: Stream<boolean>;
 
-  loadingItems = false;
+  saving = false;
+  error: Mithril.Children = null;
 
   /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
   protected settingsState: Record<string, Record<string, unknown>> = {};
@@ -63,31 +64,18 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     if (this.tagsEnabled()) {
       app.store.find('tags').then(() => m.redraw());
     }
-
-    if (this.feed.exists) {
-      this.loadingItems = true;
-      app.store
-        .find<Feed>('walsgit-feeder-feeds', this.feed.id()!, { include: 'latestItems.discussion' })
-        .catch(() => {})
-        .then(() => {
-          this.loadingItems = false;
-          m.redraw();
-        });
-    }
   }
 
-  className() {
-    return 'EditFeedModal Modal--medium';
-  }
-
-  title() {
-    return this.feed.exists ? t('edit_title') : t('create_title');
-  }
-
-  content() {
+  view() {
     return (
-      <div className="Modal-body">
-        <Form>{this.fields().toArray()}</Form>
+      <div className="EditFeedPage">
+        <h3>{this.feed.exists ? t('edit_title') : t('create_title')}</h3>
+        {this.error && (
+          <Alert type="error" dismissible={false}>
+            {this.error}
+          </Alert>
+        )}
+        <Form onsubmit={this.onsubmit.bind(this)}>{this.fields().toArray()}</Form>
       </div>
     );
   }
@@ -202,15 +190,14 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
       10
     );
 
-    if (this.feed.exists) {
-      items.add('items', this.itemsField(), 5);
-    }
-
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button type="submit" className="Button Button--primary" loading={this.loading}>
+        <Button type="submit" className="Button Button--primary" loading={this.saving}>
           {t('submit_button')}
+        </Button>
+        <Button className="Button" onclick={() => this.attrs.oncancel?.()}>
+          {t('cancel_button')}
         </Button>
       </div>,
       -10
@@ -231,16 +218,20 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     };
   }
 
-  tagsField(): Mithril.Children {
-    const selected = this.tagIds()
+  selectedTags(): any[] {
+    return this.tagIds()
       .map((id: number) => app.store.getById<any>('tags', String(id)))
       .filter(Boolean);
+  }
+
+  tagsField(): Mithril.Children {
+    const selected = this.selectedTags();
 
     return (
       <div className="Form-group">
         <label>{t('tags_label')}</label>
         <div className="helpText">{t('tags_help')}</div>
-        <Button className="Button EditFeedModal-tags" onclick={() => this.chooseTags(selected)}>
+        <Button className="Button EditFeedPage-tags" onclick={() => this.chooseTags()}>
           {selected.length ? tagsLabel(selected) : t('choose_tags')}
         </Button>
         {selected.length === 0 && this.tagLimits().min.primary > 0 && (
@@ -252,73 +243,16 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     );
   }
 
-  chooseTags(selected: any[]) {
-    app.modal.show(
-      TagSelectionModal,
-      {
-        selectedTags: selected,
-        limits: this.tagLimits(),
-        requireParentTag: true,
-        onsubmit: (tags: any[]) => {
-          this.tagIds(tags.map((tag) => Number(tag.id())));
-          m.redraw();
-        },
+  chooseTags() {
+    app.modal.show(TagSelectionModal, {
+      selectedTags: this.selectedTags(),
+      limits: this.tagLimits(),
+      requireParentTag: true,
+      onsubmit: (tags: any[]) => {
+        this.tagIds(tags.map((tag) => Number(tag.id())));
+        m.redraw();
       },
-      true
-    );
-  }
-
-  /**
-   * The last imported items, with their discussion.
-   */
-  itemsField(): Mithril.Children {
-    const items = (this.feed.latestItems() || []).filter(Boolean) as FeedItem[];
-    const baseUrl = app.forum.attribute<string>('baseUrl');
-
-    return (
-      <div className="Form-group">
-        <label>{t('latest_items_label')}</label>
-        {this.loadingItems ? (
-          <LoadingIndicator size="small" display="inline" />
-        ) : !items.length ? (
-          <div className="helpText">{t('no_items')}</div>
-        ) : (
-          <ul className="EditFeedModal-items">
-            {items.map((item) => {
-              const discussion = item.discussion();
-
-              return (
-                <li>
-                  <div>
-                    <span className={`EditFeedModal-itemStatus EditFeedModal-itemStatus--${item.status()}`}>{t(`status_${item.status()}`)}</span>{' '}
-                    {item.url() ? (
-                      <a href={item.url()!} target="_blank" rel="noopener noreferrer nofollow">
-                        {item.title() || item.url()}
-                      </a>
-                    ) : (
-                      item.title()
-                    )}
-                  </div>
-                  <div className="helpText">
-                    {item.sourcePublishedAt() && t('item_published', { time: humanTime(item.sourcePublishedAt()!) })}
-                    {item.createdAt() && <> · {t('item_fetched', { time: humanTime(item.createdAt()!) })}</>}
-                    {discussion && (
-                      <>
-                        {' · '}
-                        <a href={`${baseUrl}/d/${discussion.id()}`} target="_blank" rel="noopener">
-                          {t('item_discussion', { time: humanTime(discussion.createdAt()!) })}
-                        </a>
-                      </>
-                    )}
-                  </div>
-                  {item.error() && <div className="helpText wfd-feed-error">{item.error()}</div>}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    );
+    });
   }
 
   /**
@@ -347,25 +281,30 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
 
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
-    this.loading = true;
+    this.saving = true;
+    this.error = null;
 
     this.findAuthor()
       .then((user) => this.feed.save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) }))
-      .then(() => {
-        this.attrs.onsave?.();
-        this.hide();
-      })
-      .catch(() => {
-        this.loading = false;
+      .then(() => this.attrs.onsave?.(this.feed))
+      .catch(() => {})
+      .finally(() => {
+        this.saving = false;
         m.redraw();
       });
+  }
+
+  onerror(error: any) {
+    const errors = error?.response?.errors || [];
+    this.error = errors.map((e: any) => e.detail).join(' ') || extractText(t('save_failed'));
+    throw error;
   }
 
   findAuthor(): Promise<User> {
     const username = this.author().trim();
 
     return app.store.find<User>('users', username, { bySlug: true }, { errorHandler: () => {} }).catch((error) => {
-      this.alertAttrs = { type: 'error', content: extractText(t('author_not_found', { username })) };
+      this.error = t('author_not_found', { username });
       throw error;
     });
   }

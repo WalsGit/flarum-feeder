@@ -1,49 +1,62 @@
-.wfd-feeds {
-  padding: 20px 0;
-  border-bottom: 1px solid var(--control-bg);
+// Menu and container, like walsgit/recycle-bin.
+.Feeder {
+  padding-top: 0 !important;
+  margin-top: 0 !important;
 
-  .Table {
-    width: 100%;
-    margin-bottom: 15px;
+  .Feeder-menu {
+    background: var(--control-bg);
+
+    .Button {
+      padding: 12px 13px;
+      border-radius: 0;
+
+      &.item-selected {
+        background: var(--control-bg-darken-10);
+      }
+    }
+  }
+
+  .Feeder-container {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+}
+
+.wfd-table {
+  width: 100%;
+  margin-bottom: 15px;
+  border-collapse: collapse;
+
+  th {
+    text-align: left;
+    font-weight: bold;
+    padding: 8px 12px;
+    background: var(--control-bg);
+    border-bottom: 1px solid var(--muted-more-color);
   }
 
   td {
     vertical-align: top;
-    padding: 8px 10px 8px 0;
+    padding: 8px 12px;
   }
-}
 
-.wfd-feed-url {
-  word-break: break-all;
-}
+  tbody tr:nth-child(even) td {
+    background: var(--body-bg-shaded);
 
-.wfd-feed-error {
-  color: var(--alert-error-color, #d83e3e);
-}
-
-.wfd-feed--disabled {
-  opacity: 0.6;
-}
-
-.wfd-feed-actions {
-  white-space: nowrap;
-  text-align: right;
-}
-
-.wfd-tabs {
-  display: flex;
-  gap: 8px;
-  padding-top: 20px;
+    [data-theme^='dark'] & {
+      background: var(--body-bg-light);
+    }
+  }
 }
 
 .wfd-feed-name {
   display: flex;
   gap: 8px;
   align-items: flex-start;
+}
 
-  strong {
-    display: block;
-  }
+.wfd-feed-url {
+  word-break: break-all;
 }
 
 .wfd-favicon {
@@ -59,23 +72,20 @@
   }
 }
 
-.EditFeedModal-items {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-
-  li {
-    padding: 6px 0;
-    border-bottom: 1px solid var(--control-bg);
-  }
+.wfd-error,
+.wfd-status--failed {
+  color: var(--alert-error-color, #d83e3e);
 }
 
-.EditFeedModal-itemStatus {
-  font-size: 11px;
-  font-weight: bold;
-  text-transform: uppercase;
+.wfd-disabled {
+  opacity: 0.6;
+}
 
-  &--failed {
-    color: var(--alert-error-color, #d83e3e);
-  }
+.wfd-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.EditFeedPage {
+  max-width: 600px;
 }

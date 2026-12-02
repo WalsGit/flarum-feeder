@@ -213,13 +213,13 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 
 ## Admin feed form (ItemList)
 
-The feed edit modal builds its fields from an `ItemList`, so other extensions add fields with `extend()`:
+The feed edit page (`EditFeedPage`, shown in the extension page) builds its fields from an `ItemList`, so other extensions add fields with `extend()`:
 
 ```ts
 import { extend } from 'flarum/common/extend';
-import EditFeedModal from 'ext:walsgit/flarum-feeder/admin/components/EditFeedModal';
+import EditFeedPage from 'ext:walsgit/flarum-feeder/admin/components/EditFeedPage';
 
-extend(EditFeedModal.prototype, 'fields', function (items) {
+extend(EditFeedPage.prototype, 'fields', function (items) {
   items.add('pro-mode', <ModeSelect state={this.settings('pro')} />, 50);
 });
 ```
