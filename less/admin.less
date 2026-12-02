@@ -74,7 +74,8 @@
 
 .wfd-error,
 .wfd-status--failed {
-  color: var(--alert-error-color, #d83e3e);
+  // --alert-error-color is the text colour on red alerts (white): use the error colour itself.
+  color: var(--error-color);
 }
 
 .wfd-disabled {
@@ -93,4 +94,15 @@
 .wfd-back {
   margin-bottom: 10px;
   padding-left: 0;
+}
+
+.wfd-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+
+  .Button--link {
+    padding: 0;
+  }
 }

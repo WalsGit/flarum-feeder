@@ -181,8 +181,10 @@ export default class FeedsPage extends ExtensionPage {
             {t('items_link', { count: feed.itemCount() })}
           </Button>
           {feed.failedItemCount() > 0 && (
-            <div>
-              <span className="wfd-error">{t('failed_items', { count: feed.failedItemCount() })}</span>{' '}
+            <div className="wfd-failed">
+              <span className="wfd-error">
+                <i className="fas fa-exclamation-triangle" aria-hidden="true" /> {t('failed_items', { count: feed.failedItemCount() })}
+              </span>
               <Button
                 className="Button Button--link"
                 icon="fas fa-redo"
