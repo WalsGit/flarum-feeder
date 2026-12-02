@@ -10,6 +10,15 @@ export interface IFeedItemsPageAttrs extends ComponentAttrs {
   onback?: () => void;
 }
 
+/** The URL if it is http(s), else null (the server already keeps only those: defense in depth). */
+const safeUrl = (url: string | null): string | null => {
+  try {
+    return url && ['http:', 'https:'].includes(new URL(url).protocol) ? url : null;
+  } catch {
+    return null;
+  }
+};
+
 const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.admin.items.${key}`, params);
 
 /**
@@ -45,8 +54,8 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
                 return (
                   <tr>
                     <td>
-                      {item.url() ? (
-                        <a href={item.url()!} target="_blank" rel="noopener noreferrer nofollow">
+                      {safeUrl(item.url()) ? (
+                        <a href={safeUrl(item.url())!} target="_blank" rel="noopener noreferrer nofollow">
                           {item.title() || item.url()}
                         </a>
                       ) : (
