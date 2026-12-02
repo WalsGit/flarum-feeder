@@ -1,0 +1,70 @@
+import Component, { ComponentAttrs } from 'flarum/common/Component';
+import type User from 'flarum/common/models/User';
+import ItemList from 'flarum/common/utils/ItemList';
+import Stream from 'flarum/common/utils/Stream';
+import type Mithril from 'mithril';
+import type Feed from '../../common/models/Feed';
+export interface IEditFeedPageAttrs extends ComponentAttrs {
+    /** The feed to edit; a new one is created when missing. */
+    feed?: Feed;
+    /** Called with the saved feed; `close` when the admin chose "Save & close". */
+    onsave?: (feed: Feed, close: boolean) => void;
+    oncancel?: () => void;
+}
+/**
+ * Creates or edits a feed. Other extensions add fields by extending `fields()`, keep
+ * their per-feed options in `settings(namespace)`, and add attributes through `data()`.
+ */
+export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEditFeedPageAttrs> extends Component<CustomAttrs> {
+    feed: Feed;
+    url: Stream<string>;
+    feedTitle: Stream<string>;
+    author: Stream<string>;
+    /** Tag IDs as a JSON string, the value flarum/tags' tag setting field works with. */
+    tagIds: Stream<string>;
+    publisher: Stream<string>;
+    intervalMinutes: Stream<string>;
+    fullContent: Stream<boolean>;
+    isEnabled: Stream<boolean>;
+    saving: boolean;
+    error: Mithril.Children;
+    /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
+    protected settingsState: Record<string, Record<string, unknown>>;
+    oninit(vnode: Mithril.Vnode<CustomAttrs, this>): void;
+    view(): JSX.Element;
+    /**
+     * A reactive object for one namespace of the feed's `settings` column.
+     */
+    settings(namespace: string): Record<string, unknown>;
+    tagsEnabled(): boolean;
+    fields(): ItemList<Mithril.Children>;
+    /**
+     * The forum's own tag rules (Tags settings), applied by Flarum's tag selector.
+     */
+    tagLimits(): {
+        min: {
+            primary: number;
+            secondary: number;
+        };
+        max: {
+            primary: number;
+            secondary: number;
+        };
+    };
+    selectedTagIds(): number[];
+    /**
+     * The tag field of flarum/tags (the one used in extension settings), with the forum's tag rules.
+     */
+    tagsField(): Mithril.Children;
+    /**
+     * Attributes sent on save. Extend it to add your own.
+     */
+    data(): Record<string, unknown>;
+    /** Enter in a field saves and stays. */
+    onsubmit(e: SubmitEvent): void;
+    /** The buttons save explicitly, after the browser checked the required fields. */
+    submit(e: MouseEvent, close: boolean): void;
+    save(close: boolean): void;
+    onerror(error: any): void;
+    findAuthor(): Promise<User>;
+}
