@@ -56,6 +56,11 @@ walsgit-feeder:
     items:
       title: "Articles de {feed}"
       help: Les 50 derniers articles importés de ce flux.
+      retry_button: Relancer
+      retry_done: L'article a été importé.
+      retry_still_failed: L'article a encore échoué. Son erreur est affichée dans la liste.
+      retry_gone: L'article n'est plus dans le flux, il n'a pas pu être réimporté.
+      retry_failed: "Le flux n'a pas pu être récupéré : {error}"
       empty: Aucun article importé pour le moment.
       item_column: Article
       status_column: État

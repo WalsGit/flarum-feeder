@@ -212,7 +212,7 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 
 - `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}`.
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
-- `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again.
+- `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
 - Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, required on create).
 - Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `createdAt`.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.

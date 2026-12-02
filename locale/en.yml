@@ -56,6 +56,11 @@ walsgit-feeder:
     items:
       title: "Items of {feed}"
       help: The last 50 items imported from this feed.
+      retry_button: Retry
+      retry_done: The item was imported.
+      retry_still_failed: The item failed again. See its error in the list.
+      retry_gone: The item is no longer in the feed, so it could not be imported again.
+      retry_failed: "The feed could not be fetched: {error}"
       empty: No item imported yet.
       item_column: Item
       status_column: Status
