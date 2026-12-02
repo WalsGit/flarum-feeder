@@ -11,6 +11,7 @@
 
 namespace Walsgit\Feeder\Tests\integration\api;
 
+use Carbon\Carbon;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
@@ -186,6 +187,40 @@ class FeedApiTest extends TestCase
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         $this->assertSame(3, FeedItem::query()->where('feed_id', 1)->where('status', 'published')->count(), (string) Feed::query()->find(1)?->last_error.' '.FeedItem::query()->value('error'));
         $this->assertSame(3, json_decode((string) $response->getBody(), true)['data']['attributes']['itemCount']);
+    }
+
+    public function test_a_disabled_feed_cannot_be_fetched_or_retried(): void
+    {
+        $this->prepareDatabase([
+            FeedItem::class => [
+                ['id' => 1, 'feed_id' => 1, 'guid' => 'urn:example:1', 'guid_hash' => hash('sha256', 'urn:example:1'), 'status' => 'failed', 'error' => 'Validation failed'],
+            ],
+        ]);
+        $this->mockFeedResponse();
+        Feed::query()->whereKey(1)->update(['is_enabled' => false]);
+
+        $this->assertSame(422, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 1]))->getStatusCode());
+        $this->assertSame(422, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1]))->getStatusCode());
+        $this->assertSame(0, FeedItem::query()->where('status', 'published')->count());
+        $this->assertSame(1, FeedItem::query()->where('status', 'failed')->count(), 'Failed items are kept.');
+    }
+
+    public function test_enabling_a_feed_again_resets_its_errors(): void
+    {
+        $this->app();
+        Feed::query()->whereKey(1)->update(['is_enabled' => false, 'error_count' => 4, 'last_error' => 'HTTP error 404', 'next_fetch_at' => Carbon::now()->addDay()]);
+
+        $response = $this->send($this->request('PATCH', '/api/walsgit-feeder-feeds/1', [
+            'authenticatedAs' => 1,
+            'json' => ['data' => ['type' => 'walsgit-feeder-feeds', 'id' => '1', 'attributes' => ['isEnabled' => true]]],
+        ]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $feed = Feed::query()->findOrFail(1);
+        $this->assertTrue($feed->is_enabled);
+        $this->assertSame(0, $feed->error_count);
+        $this->assertNull($feed->last_error);
+        $this->assertNull($feed->next_fetch_at);
     }
 
     private function mockFeedResponse(): void

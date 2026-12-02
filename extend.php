@@ -58,7 +58,9 @@ return [
     (new Extend\Settings())
         ->default('walsgit-feeder.excerpt_length', FeedProcessor::DEFAULT_EXCERPT_LENGTH)
         ->default('walsgit-feeder.max_items_per_run', FeedProcessor::DEFAULT_MAX_ITEMS_PER_RUN)
-        ->default('walsgit-feeder.default_interval_minutes', FeedSchedule::DEFAULT_INTERVAL_MINUTES),
+        ->default('walsgit-feeder.default_interval_minutes', FeedSchedule::DEFAULT_INTERVAL_MINUTES)
+        ->default('walsgit-feeder.backoff_max_hours', FeedSchedule::DEFAULT_BACKOFF_MAX_HOURS)
+        ->default('walsgit-feeder.disable_after_errors', FeedProcessor::DEFAULT_DISABLE_AFTER_ERRORS),
 
     // Needs the host cron: * * * * * php flarum schedule:run
     (new Extend\Console())

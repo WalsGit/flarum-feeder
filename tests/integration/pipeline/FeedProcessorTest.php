@@ -11,6 +11,7 @@
 
 namespace Walsgit\Feeder\Tests\integration\pipeline;
 
+use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Extend;
 use Flarum\Testing\integration\TestCase;
@@ -209,5 +210,38 @@ class FeedProcessorTest extends TestCase
 
         $this->assertSame('HTTP error 404', $result->error);
         $this->assertSame('HTTP error 404', $feed->refresh()->last_error);
+    }
+
+    public function test_repeated_errors_slow_the_feed_down_up_to_the_cap(): void
+    {
+        $this->setting('walsgit-feeder.backoff_max_hours', '3');
+        $feed = $this->feed(['interval_minutes' => 60, 'error_count' => 2]);
+
+        $this->processor([new Response(500)])->process($feed);
+        $feed->refresh();
+
+        // Third error in a row: 60 × 2² = 240 minutes, capped at 3 hours.
+        $this->assertSame(3, $feed->error_count);
+        $this->assertEqualsWithDelta(180, Carbon::now()->diffInMinutes($feed->next_fetch_at), 1);
+        $this->assertTrue($feed->is_enabled);
+    }
+
+    public function test_a_first_error_keeps_the_normal_interval(): void
+    {
+        $feed = $this->feed(['interval_minutes' => 60]);
+
+        $this->processor([new Response(500)])->process($feed);
+
+        $this->assertEqualsWithDelta(60, Carbon::now()->diffInMinutes($feed->refresh()->next_fetch_at), 1);
+    }
+
+    public function test_feeds_are_disabled_after_the_configured_number_of_errors(): void
+    {
+        $this->setting('walsgit-feeder.disable_after_errors', '3');
+        $feed = $this->feed(['error_count' => 2]);
+
+        $this->processor([new Response(500)])->process($feed);
+
+        $this->assertFalse($feed->refresh()->is_enabled);
     }
 }

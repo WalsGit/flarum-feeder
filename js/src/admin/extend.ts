@@ -24,5 +24,19 @@ export default [
       label: t('default_interval_label'),
       help: t('default_interval_help'),
     }))
-    .setting(() => ({ setting: 'walsgit-feeder.max_items_per_run', type: 'number', min: 1, label: t('max_items_label'), help: t('max_items_help') })),
+    .setting(() => ({ setting: 'walsgit-feeder.max_items_per_run', type: 'number', min: 1, label: t('max_items_label'), help: t('max_items_help') }))
+    .setting(() => ({
+      setting: 'walsgit-feeder.backoff_max_hours',
+      type: 'number',
+      min: 0,
+      label: t('backoff_max_hours_label'),
+      help: t('backoff_max_hours_help'),
+    }))
+    .setting(() => ({
+      setting: 'walsgit-feeder.disable_after_errors',
+      type: 'number',
+      min: 0,
+      label: t('disable_after_errors_label'),
+      help: t('disable_after_errors_help'),
+    })),
 ];

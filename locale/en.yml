@@ -79,6 +79,10 @@ walsgit-feeder:
       default_interval_help: Used by feeds without their own interval. Minimum 5.
       max_items_label: Items per feed and per run
       max_items_help: New items beyond this limit are published at the next run, 5 minutes later.
+      backoff_max_hours_label: Maximum delay after errors (hours)
+      backoff_max_hours_help: After repeated errors, a feed waits twice as long after each new error, up to this delay. 0 disables this slowdown.
+      disable_after_errors_label: Disable a feed after this many errors in a row
+      disable_after_errors_help: 0 never disables a feed. A disabled feed is enabled again from its edit page, which resets its error count.
 
   # Text inserted in imported content (in the forum's default language).
   lib:

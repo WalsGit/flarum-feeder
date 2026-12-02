@@ -32,7 +32,7 @@ class FetchFeedJob extends AbstractJob
         $feed = Feed::query()->find($this->feedId);
 
         // Deleted or disabled since it was queued: nothing to do.
-        if ($feed !== null && ($feed->is_enabled || $this->force)) {
+        if ($feed !== null && $feed->is_enabled) {
             $processor->process($feed, $this->force);
         }
     }
