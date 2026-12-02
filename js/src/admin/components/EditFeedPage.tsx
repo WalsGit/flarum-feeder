@@ -11,8 +11,7 @@ import type User from 'flarum/common/models/User';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 import extractText from 'flarum/common/utils/extractText';
-import TagSelectionModal from 'ext:flarum/tags/common/components/TagSelectionModal';
-import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
+import FormGroup from 'flarum/common/components/FormGroup';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
 
@@ -35,7 +34,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   url!: Stream<string>;
   feedTitle!: Stream<string>;
   author!: Stream<string>;
-  tagIds!: Stream<number[]>;
+  /** Tag IDs as a JSON string, the value flarum/tags' tag setting field works with. */
+  tagIds!: Stream<string>;
   publisher!: Stream<string>;
   intervalMinutes!: Stream<string>;
   fullContent!: Stream<boolean>;
@@ -55,15 +55,11 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     this.url = Stream(this.feed.url() || '');
     this.feedTitle = Stream(this.feed.title() || '');
     this.author = Stream((this.feed.user() || undefined)?.username() || app.session.user?.username() || '');
-    this.tagIds = Stream((this.feed.tagIds() || []).map(Number));
+    this.tagIds = Stream(JSON.stringify((this.feed.tagIds() || []).map(String)));
     this.publisher = Stream(this.feed.publisher() || 'discussion');
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
     this.fullContent = Stream(!!this.feed.fullContent());
     this.isEnabled = Stream(this.feed.exists ? !!this.feed.isEnabled() : true);
-
-    if (this.tagsEnabled()) {
-      app.store.find('tags').then(() => m.redraw());
-    }
   }
 
   view() {
@@ -218,41 +214,30 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     };
   }
 
-  selectedTags(): any[] {
-    return this.tagIds()
-      .map((id: number) => app.store.getById<any>('tags', String(id)))
-      .filter(Boolean);
+  selectedTagIds(): number[] {
+    return (JSON.parse(this.tagIds() || '[]') as string[]).map(Number);
   }
 
+  /**
+   * The tag field of flarum/tags (the one used in extension settings), with the forum's tag rules.
+   */
   tagsField(): Mithril.Children {
-    const selected = this.selectedTags();
-
     return (
-      <div className="Form-group">
-        <label>{t('tags_label')}</label>
-        <div className="helpText">{t('tags_help')}</div>
-        <Button className="Button EditFeedPage-tags" onclick={() => this.chooseTags()}>
-          {selected.length ? tagsLabel(selected) : t('choose_tags')}
-        </Button>
-        {selected.length === 0 && this.tagLimits().min.primary > 0 && (
+      <div className="EditFeedPage-tags">
+        <FormGroup
+          type="flarum-tags.select-tags"
+          label={t('tags_label')}
+          help={t('tags_help')}
+          stream={this.tagIds}
+          options={{ limits: this.tagLimits(), requireParentTag: true }}
+        />
+        {this.selectedTagIds().length === 0 && this.tagLimits().min.primary > 0 && (
           <Alert type="warning" dismissible={false}>
             {t('no_tags_warning')}
           </Alert>
         )}
       </div>
     );
-  }
-
-  chooseTags() {
-    app.modal.show(TagSelectionModal, {
-      selectedTags: this.selectedTags(),
-      limits: this.tagLimits(),
-      requireParentTag: true,
-      onsubmit: (tags: any[]) => {
-        this.tagIds(tags.map((tag) => Number(tag.id())));
-        m.redraw();
-      },
-    });
   }
 
   /**
@@ -269,7 +254,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     };
 
     if (this.tagsEnabled()) {
-      data.tagIds = this.tagIds();
+      data.tagIds = this.selectedTagIds();
     }
 
     if (Object.keys(this.settingsState).length) {

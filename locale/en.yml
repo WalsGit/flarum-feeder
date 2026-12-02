@@ -37,7 +37,6 @@ walsgit-feeder:
       author_not_found: "No member named \"{username}\"."
       tags_label: Tags
       tags_help: Tags given to each discussion. The author must be allowed to start discussions in them.
-      choose_tags: Choose tags
       no_tags_warning: Your forum requires a primary tag on each discussion (Tags settings). Without one, the items of this feed will fail.
       publisher_label: Publish as
       interval_label: Fetch interval (minutes)
