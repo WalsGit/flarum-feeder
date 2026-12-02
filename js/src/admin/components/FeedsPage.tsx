@@ -73,7 +73,7 @@ export default class FeedsPage extends ExtensionPage {
     const feedId = m.route.param('feed');
 
     if (tab === 'edit' && !feedId) {
-      return <EditFeedPage key="new" onsave={() => this.saved()} oncancel={() => this.go('feeds')} />;
+      return <EditFeedPage key="new" onsave={(feed: Feed, close: boolean) => this.saved(feed, close)} oncancel={() => this.go('feeds')} />;
     }
 
     if ((tab === 'edit' || tab === 'items') && feedId) {
@@ -95,7 +95,7 @@ export default class FeedsPage extends ExtensionPage {
       if (!feed || this.loadingFeeds) return <LoadingIndicator />;
 
       return tab === 'edit' ? (
-        <EditFeedPage key={feedId} feed={feed} onsave={() => this.saved()} oncancel={() => this.go('feeds')} />
+        <EditFeedPage key={feedId} feed={feed} onsave={(feed: Feed, close: boolean) => this.saved(feed, close)} oncancel={() => this.go('feeds')} />
       ) : (
         <FeedItemsPage feed={feed} onback={() => this.go('feeds')} />
       );
@@ -104,9 +104,15 @@ export default class FeedsPage extends ExtensionPage {
     return this.feedsContent();
   }
 
-  saved() {
+  saved(feed: Feed, close: boolean) {
     app.alerts.show({ type: 'success' }, t('saved'));
-    this.go('feeds');
+
+    if (close) {
+      this.go('feeds');
+    } else if (!m.route.param('feed')) {
+      // A new feed now has an ID: stay on its edit page.
+      this.go('edit', feed);
+    }
   }
 
   settingsContent(): Mithril.Children {
@@ -123,11 +129,11 @@ export default class FeedsPage extends ExtensionPage {
   feedsContent(): Mithril.Children {
     return (
       <div className="Feeder-feeds">
-        <p className="helpText">{t('cron_help', { code: <code /> })}</p>
-        {this.feedList()}
-        <Button className="Button Button--primary" icon="fas fa-plus" onclick={() => this.go('edit')}>
+        <Button className="Button Button--primary wfd-add" icon="fas fa-plus" onclick={() => this.go('edit')}>
           {t('add_button')}
         </Button>
+        <p className="helpText">{t('cron_help', { code: <code /> })}</p>
+        {this.feedList()}
       </div>
     );
   }

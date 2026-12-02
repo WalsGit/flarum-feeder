@@ -49,6 +49,7 @@ walsgit-feeder:
       full_content_warning: Republier des articles entiers peut enfreindre le droit d'auteur ou les conditions d'utilisation du site source. N'activez cette option que pour des sources qui vous appartiennent ou qui l'autorisent.
       enabled_label: Activé
       submit_button: Enregistrer
+      submit_close_button: Enregistrer et fermer
       cancel_button: Annuler
       save_failed: Le flux n'a pas pu être enregistré.
 

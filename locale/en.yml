@@ -49,6 +49,7 @@ walsgit-feeder:
       full_content_warning: Republishing whole articles may breach the source site's copyright or terms of use. Only enable this for sources you own or that allow it.
       enabled_label: Enabled
       submit_button: Save
+      submit_close_button: Save & close
       cancel_button: Cancel
       save_failed: The feed could not be saved.
 

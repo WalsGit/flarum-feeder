@@ -18,8 +18,8 @@ import type Feed from '../../common/models/Feed';
 export interface IEditFeedPageAttrs extends ComponentAttrs {
   /** The feed to edit; a new one is created when missing. */
   feed?: Feed;
-  /** Called with the saved feed. */
-  onsave?: (feed: Feed) => void;
+  /** Called with the saved feed; `close` when the admin chose "Save & close". */
+  onsave?: (feed: Feed, close: boolean) => void;
   oncancel?: () => void;
 }
 
@@ -42,6 +42,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   isEnabled!: Stream<boolean>;
 
   saving = false;
+  /** Set by the "Save & close" button for the submit it triggers. */
+  closeAfterSave = false;
   error: Mithril.Children = null;
 
   /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
@@ -195,8 +197,11 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button type="submit" className="Button Button--primary" loading={this.saving}>
+        <Button type="submit" className="Button Button--primary" loading={this.saving} onclick={() => (this.closeAfterSave = false)}>
           {t('submit_button')}
+        </Button>
+        <Button type="submit" className="Button Button--primary" disabled={this.saving} onclick={() => (this.closeAfterSave = true)}>
+          {t('submit_close_button')}
         </Button>
         <Button className="Button" onclick={() => this.attrs.oncancel?.()}>
           {t('cancel_button')}
@@ -277,7 +282,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
 
     this.findAuthor()
       .then((user) => this.feed.save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) }))
-      .then(() => this.attrs.onsave?.(this.feed))
+      .then(() => this.attrs.onsave?.(this.feed, this.closeAfterSave))
       .catch(() => {})
       .finally(() => {
         this.saving = false;
