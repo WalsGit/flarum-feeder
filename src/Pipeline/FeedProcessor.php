@@ -27,6 +27,7 @@ use Walsgit\Feeder\Event\ItemPublished;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Http\FeedFetcher;
+use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Parser\FeedParser;
 use Walsgit\Feeder\Publisher\ErrorMessage;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
@@ -53,6 +54,7 @@ class FeedProcessor
         private readonly SettingsRepositoryInterface $settings,
         private readonly TranslatorInterface $translator,
         private readonly FeedSchedule $schedule,
+        private readonly FeedLogger $log,
     ) {
     }
 
@@ -184,6 +186,7 @@ class FeedProcessor
             $this->events->dispatch(new ItemPublished($feed, $feedItem, $published));
         } catch (Throwable $e) {
             $result->failed++;
+            $this->log->itemFailed($feed, $item, ErrorMessage::from($e));
 
             try {
                 // A listener may throw before the row exists: store it as failed too.
@@ -282,6 +285,8 @@ class FeedProcessor
         $feed->last_fetched_at = Carbon::now();
         $feed->next_fetch_at = Carbon::now()->addMinutes($this->schedule->delayAfterErrorsMinutes($feed));
         $feed->save();
+
+        $this->log->runFailed($feed, $error);
     }
 
     /**
