@@ -195,6 +195,7 @@ export default class FeedsPage extends ExtensionPage {
                 className="Button Button--link"
                 icon="fas fa-redo"
                 loading={this.fetching.has(feed.id()!)}
+                disabled={!feed.isEnabled()}
                 onclick={() => this.run(feed, 'retry-failed')}
               >
                 {t('retry_button')}
@@ -216,6 +217,7 @@ export default class FeedsPage extends ExtensionPage {
             aria-label={extractText(t('fetch_button'))}
             title={extractText(t('fetch_button'))}
             loading={this.fetching.has(feed.id()!)}
+            disabled={!feed.isEnabled()}
             onclick={() => this.run(feed, 'fetch')}
           />
           <Button

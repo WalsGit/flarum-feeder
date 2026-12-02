@@ -83,6 +83,7 @@ class FeedResource extends AbstractDatabaseResource
                 ->action(function (FlarumContext $context) {
                     /** @var Feed $feed */
                     $feed = $context->model;
+                    $this->assertEnabled($feed);
                     $feed->items()->where('status', FeedItem::STATUS_FAILED)->delete();
 
                     return $this->runNow($feed, $context);
@@ -95,6 +96,8 @@ class FeedResource extends AbstractDatabaseResource
      */
     private function runNow(Feed $feed, FlarumContext $context): Feed
     {
+        $this->assertEnabled($feed);
+
         $lock = $this->cache->lock("walsgit-feeder.fetch.$feed->id", 300);
 
         if (! $lock->get()) {
@@ -109,6 +112,16 @@ class FeedResource extends AbstractDatabaseResource
 
         // Fresh counts for the response.
         return $this->query($context)->findOrFail($feed->id);
+    }
+
+    /**
+     * A disabled feed never publishes, not even on demand.
+     */
+    private function assertEnabled(Feed $feed): void
+    {
+        if (! $feed->is_enabled) {
+            throw new ValidationException(['feed' => 'This feed is disabled. Enable it first.']);
+        }
     }
 
     public function fields(): array
@@ -141,7 +154,17 @@ class FeedResource extends AbstractDatabaseResource
                 ->in($this->publishers->keys()),
             Schema\Boolean::make('isEnabled')
                 ->property('is_enabled')
-                ->writable(),
+                ->writable()
+                ->set(function (Feed $feed, bool $value) {
+                    // Enabling a feed again starts it afresh: errors forgotten, fetched at the next scheduler run.
+                    if ($value && $feed->exists && ! $feed->is_enabled) {
+                        $feed->error_count = 0;
+                        $feed->last_error = null;
+                        $feed->next_fetch_at = null;
+                    }
+
+                    $feed->is_enabled = $value;
+                }),
             Schema\Boolean::make('fullContent')
                 ->property('full_content')
                 ->writable(),

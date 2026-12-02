@@ -41,6 +41,7 @@ class FeedProcessor
 {
     public const DEFAULT_EXCERPT_LENGTH = 500;
     public const DEFAULT_MAX_ITEMS_PER_RUN = 20;
+    public const DEFAULT_DISABLE_AFTER_ERRORS = 0; // never
     public const TITLE_MAX_LENGTH = 80; // Flarum's discussion title limit
 
     public function __construct(
@@ -271,7 +272,16 @@ class FeedProcessor
     {
         $feed->last_error = mb_substr($error, 0, 2000);
         $feed->error_count++;
-        $this->recordRun($feed);
+
+        $disableAfter = (int) $this->settings->get('walsgit-feeder.disable_after_errors', self::DEFAULT_DISABLE_AFTER_ERRORS);
+
+        if ($disableAfter > 0 && $feed->error_count >= $disableAfter) {
+            $feed->is_enabled = false;
+        }
+
+        $feed->last_fetched_at = Carbon::now();
+        $feed->next_fetch_at = Carbon::now()->addMinutes($this->schedule->delayAfterErrorsMinutes($feed));
+        $feed->save();
     }
 
     /**

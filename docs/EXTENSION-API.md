@@ -143,7 +143,10 @@ Fired after a successful publication and after the item row was updated.
 - Flarum setting `walsgit-feeder.excerpt_length` (default `500`): excerpt length in characters.
 - Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later).
 - Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
+- Flarum setting `walsgit-feeder.backoff_max_hours` (default `24`, `0` = no backoff): after a failed run, the next one waits the feed's interval × 2^(`error_count` − 1), capped at this delay (never less than the interval). A successful run resets `error_count` and the normal interval.
+- Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, missing author), not failed items.
 - Runs are started by `php flarum feeder:fetch` (scheduled every 5 minutes; needs the `php flarum schedule:run` cron). With a queue configured, each feed runs in its own `Job\FetchFeedJob`.
+- A disabled feed never runs: not by the scheduler, `feeder:fetch --feed=ID`, a queued job or the admin `fetch` / `retry-failed` endpoints.
 - Items of a run are processed oldest first. A listener that throws marks only that item as `failed`.
 
 ## Publishers
@@ -207,9 +210,9 @@ The `settings` attribute is exposed on the feed API resource, which is admin-onl
 JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint:
 
 - `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}`.
-- `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed.
+- `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again.
-- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled`, `fullContent`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, required on create).
+- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, required on create).
 - Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `createdAt`.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 

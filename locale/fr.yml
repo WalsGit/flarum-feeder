@@ -79,6 +79,10 @@ walsgit-feeder:
       default_interval_help: Utilisé par les flux sans intervalle propre. Minimum 5.
       max_items_label: Articles par flux et par passage
       max_items_help: Les nouveaux articles au-delà de cette limite sont publiés au passage suivant, 5 minutes plus tard.
+      backoff_max_hours_label: Délai maximal après des erreurs (heures)
+      backoff_max_hours_help: Après des erreurs répétées, un flux attend deux fois plus longtemps à chaque nouvelle erreur, jusqu'à ce délai. 0 désactive ce ralentissement.
+      disable_after_errors_label: Désactiver un flux après ce nombre d'erreurs consécutives
+      disable_after_errors_help: 0 ne désactive jamais un flux. Un flux désactivé se réactive depuis sa page d'édition, ce qui remet son compteur d'erreurs à zéro.
 
   # Texte inséré dans le contenu importé (dans la langue par défaut du forum).
   lib:

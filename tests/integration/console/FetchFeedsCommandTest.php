@@ -102,6 +102,17 @@ class FetchFeedsCommandTest extends ConsoleTestCase
         $this->assertEqualsWithDelta(Carbon::now()->addMinutes(15)->getTimestamp(), $target->refresh()->next_fetch_at?->getTimestamp(), 5);
     }
 
+    public function test_feed_option_never_runs_a_disabled_feed(): void
+    {
+        $this->mockHttp([$this->rss()]);
+        $feed = $this->feed(['is_enabled' => false]);
+
+        $output = $this->runCommand(['command' => 'feeder:fetch', '--feed' => (string) $feed->id]);
+
+        $this->assertStringContainsString("Feed $feed->id is disabled", $output);
+        $this->assertSame(1, $this->http->count(), 'The feed was not requested.');
+    }
+
     public function test_unknown_feed_id_fails(): void
     {
         $this->app();

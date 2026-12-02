@@ -24,7 +24,7 @@ use Walsgit\Feeder\Pipeline\FeedSchedule;
 class FetchFeedsCommand extends Command
 {
     protected $signature = 'feeder:fetch
-        {--feed= : Only this feed ID (even if disabled or not due)}
+        {--feed= : Only this feed ID (even if not due; never a disabled feed)}
         {--force : Fetch every enabled feed now and ignore the HTTP cache (ETag / Last-Modified)}';
 
     protected $description = 'Fetch the RSS/Atom feeds that are due and publish their new items.';
@@ -39,6 +39,12 @@ class FetchFeedsCommand extends Command
 
             if ($feed === null) {
                 $this->error("Feed $feedId not found.");
+
+                return self::FAILURE;
+            }
+
+            if (! $feed->is_enabled) {
+                $this->error("Feed $feedId is disabled.");
 
                 return self::FAILURE;
             }
