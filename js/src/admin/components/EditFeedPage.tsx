@@ -42,8 +42,6 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   isEnabled!: Stream<boolean>;
 
   saving = false;
-  /** Set by the "Save & close" button for the submit it triggers. */
-  closeAfterSave = false;
   error: Mithril.Children = null;
 
   /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
@@ -197,10 +195,10 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button type="submit" className="Button Button--primary" loading={this.saving} onclick={() => (this.closeAfterSave = false)}>
+        <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
           {t('submit_button')}
         </Button>
-        <Button type="submit" className="Button Button--primary" disabled={this.saving} onclick={() => (this.closeAfterSave = true)}>
+        <Button className="Button Button--primary" disabled={this.saving} onclick={(e: MouseEvent) => this.submit(e, true)}>
           {t('submit_close_button')}
         </Button>
         <Button className="Button" onclick={() => this.attrs.oncancel?.()}>
@@ -275,14 +273,28 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     return data;
   }
 
+  /** Enter in a field saves and stays. */
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
+    this.save(false);
+  }
+
+  /** The buttons save explicitly, after the browser checked the required fields. */
+  submit(e: MouseEvent, close: boolean) {
+    const form = (e.currentTarget as HTMLElement).closest('form');
+
+    if (form && !form.reportValidity()) return;
+
+    this.save(close);
+  }
+
+  save(close: boolean) {
     this.saving = true;
     this.error = null;
 
     this.findAuthor()
       .then((user) => this.feed.save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) }))
-      .then(() => this.attrs.onsave?.(this.feed, this.closeAfterSave))
+      .then(() => this.attrs.onsave?.(this.feed, close))
       .catch(() => {})
       .finally(() => {
         this.saving = false;
