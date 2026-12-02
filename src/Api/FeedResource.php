@@ -76,7 +76,7 @@ class FeedResource extends AbstractDatabaseResource
                 ->route('POST', '/{id}/fetch')
                 ->admin()
                 ->action(fn (FlarumContext $context) => $this->runNow($context->model, $context)),
-            // Forgets the failed items, then runs the feed: those still in it are imported again.
+            // Forgets the failed items (or only `?itemId=ID`), then runs the feed: those still in it are imported again.
             Endpoint\Endpoint::make('retryFailed')
                 ->route('POST', '/{id}/retry-failed')
                 ->admin()
@@ -84,7 +84,17 @@ class FeedResource extends AbstractDatabaseResource
                     /** @var Feed $feed */
                     $feed = $context->model;
                     $this->assertEnabled($feed);
-                    $feed->items()->where('status', FeedItem::STATUS_FAILED)->delete();
+
+                    $failed = $feed->items()->where('status', FeedItem::STATUS_FAILED);
+                    $itemId = $context->queryParam('itemId');
+
+                    if ($itemId !== null) {
+                        $failed->whereKey((int) $itemId);
+                    }
+
+                    if ($failed->delete() === 0 && $itemId !== null) {
+                        throw new ValidationException(['item' => 'This item is not a failed item of this feed.']);
+                    }
 
                     return $this->runNow($feed, $context);
                 }),

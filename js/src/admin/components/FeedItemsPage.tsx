@@ -25,6 +25,9 @@ const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.adm
  * The last items imported from one feed, with the discussion each one became.
  */
 export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
+  /** ID of the item being retried. */
+  retrying: string | null = null;
+
   view() {
     const feed = this.attrs.feed;
     const items = (feed.latestItems() || []).filter(Boolean) as FeedItem[];
@@ -65,6 +68,17 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
                         item.title()
                       )}
                       {item.error() && <div className="helpText wfd-error">{item.error()}</div>}
+                      {item.status() === 'failed' && (
+                        <Button
+                          className="Button Button--link"
+                          icon="fas fa-redo"
+                          loading={this.retrying === item.id()}
+                          disabled={!feed.isEnabled() || (this.retrying !== null && this.retrying !== item.id())}
+                          onclick={() => this.retry(item)}
+                        >
+                          {t('retry_button')}
+                        </Button>
+                      )}
                     </td>
                     <td className={`wfd-status wfd-status--${item.status()}`}>{t(`status_${item.status()}`)}</td>
                     <td>{item.sourcePublishedAt() ? humanTime(item.sourcePublishedAt()!) : '–'}</td>
@@ -89,5 +103,36 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
         </Button>
       </div>
     );
+  }
+
+  /**
+   * Retries one failed item (the feed is run again), then reloads the list.
+   */
+  retry(item: FeedItem) {
+    const feed = this.attrs.feed;
+    const { url, title } = { url: item.url(), title: item.title() };
+    this.retrying = item.id()!;
+
+    app
+      .request<any>({ method: 'POST', url: `${app.forum.attribute('apiUrl')}/walsgit-feeder-feeds/${feed.id()}/retry-failed?itemId=${item.id()}` })
+      .then(() => app.store.find('walsgit-feeder-feeds', feed.id()!, { include: 'user,latestItems.discussion' }))
+      .then(() => {
+        // The retried item comes back as a new row: find it again by its link and title.
+        const error = feed.lastError();
+        const again = ((feed.latestItems() || []) as FeedItem[]).find((i) => i && i.url() === url && i.title() === title);
+        const message = error
+          ? t('retry_failed', { error })
+          : !again
+          ? t('retry_gone')
+          : again.status() === 'published'
+          ? t('retry_done')
+          : t('retry_still_failed');
+
+        app.alerts.show({ type: again?.status() === 'published' ? 'success' : 'error' }, message);
+      })
+      .finally(() => {
+        this.retrying = null;
+        m.redraw();
+      });
   }
 }

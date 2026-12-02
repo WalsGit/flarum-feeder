@@ -250,6 +250,26 @@ class FeedApiTest extends TestCase
         $this->assertSame(3, FeedItem::query()->where('status', 'published')->count());
     }
 
+    public function test_retry_failed_can_retry_one_item_only(): void
+    {
+        $this->prepareDatabase([
+            FeedItem::class => [
+                ['id' => 1, 'feed_id' => 1, 'guid' => 'urn:example:1', 'guid_hash' => hash('sha256', 'urn:example:1'), 'status' => 'failed', 'error' => 'Validation failed'],
+                ['id' => 2, 'feed_id' => 1, 'guid' => 'urn:example:2', 'guid_hash' => hash('sha256', 'urn:example:2'), 'status' => 'failed', 'error' => 'Validation failed'],
+                ['id' => 3, 'feed_id' => 1, 'guid' => 'urn:example:3', 'guid_hash' => hash('sha256', 'urn:example:3'), 'status' => 'published'],
+            ],
+        ]);
+        $this->mockFeedResponse();
+
+        $this->assertSame(422, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1])->withQueryParams(['itemId' => '3']))->getStatusCode(), 'A published item is not retried.');
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1])->withQueryParams(['itemId' => '1']));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(['urn:example:2'], FeedItem::query()->where('status', 'failed')->pluck('guid')->all());
+        $this->assertSame(1, FeedItem::query()->where('guid', 'urn:example:1')->where('status', 'published')->count());
+    }
+
     public function test_feed_includes_its_latest_items_with_their_discussion(): void
     {
         $this->mockFeedResponse();
