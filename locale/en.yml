@@ -3,7 +3,8 @@ walsgit-feeder:
     description: Import RSS and Atom feeds as discussions.
 
     feeds:
-      heading: Feeds
+      feeds_tab: Feeds
+      settings_tab: Settings
       cron_help: "Feeds are fetched every 5 minutes by Flarum's scheduler: the server needs the cron job <code>* * * * * php flarum schedule:run</code>."
       add_button: Add a feed
       empty: No feed yet.
@@ -14,13 +15,18 @@ walsgit-feeder:
       disabled: Disabled
       error: "{count, plural, one {# error in a row} other {# errors in a row}}"
       failed_items: "{count} failed"
+      items_link: "{count, plural, one {# item} other {# items}}"
       last_fetched: "Last fetched {time}"
       never_fetched: Never fetched
       fetch_button: Fetch now
-      fetch_done: The feed was fetched.
+      fetch_done: "Feed fetched: {published} published, {failed} failed."
+      retry_button: Retry the failed items
       fetch_failed: "The feed could not be fetched: {error}"
       edit_button: Edit
       delete_button: Delete
+      items_button: Imported items
+      back_button: Back to the feeds
+      saved: The feed was saved.
       delete_confirmation: "Delete the feed \"{title}\"? The discussions already created are kept."
 
     edit_feed:
@@ -34,7 +40,7 @@ walsgit-feeder:
       author_not_found: "No member named \"{username}\"."
       tags_label: Tags
       tags_help: Tags given to each discussion. The author must be allowed to start discussions in them.
-      no_tags_warning: Without a tag, the discussions will most likely be refused while the Tags extension is enabled.
+      no_tags_warning: Your forum requires a primary tag on each discussion (Tags settings). Without one, the items of this feed will fail.
       publisher_label: Publish as
       interval_label: Fetch interval (minutes)
       interval_help: Leave empty to use the default interval set below (minimum 5).
@@ -43,6 +49,25 @@ walsgit-feeder:
       full_content_warning: Republishing whole articles may breach the source site's copyright or terms of use. Only enable this for sources you own or that allow it.
       enabled_label: Enabled
       submit_button: Save
+      submit_close_button: Save & close
+      cancel_button: Cancel
+      save_failed: The feed could not be saved.
+
+    items:
+      title: "Items of {feed}"
+      help: The last 50 items imported from this feed.
+      empty: No item imported yet.
+      item_column: Item
+      status_column: Status
+      published_column: Published
+      fetched_column: Fetched
+      discussion_column: Discussion
+      discussion_link: "Created {time}"
+      status_published: Published
+      status_filtered: Filtered
+      status_failed: Failed
+      status_pending: Pending
+      back_button: Back to the feeds
 
     publishers:
       discussion: One discussion per item

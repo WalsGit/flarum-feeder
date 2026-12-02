@@ -2,21 +2,25 @@ import app from 'flarum/admin/app';
 import isExtensionEnabled from 'flarum/admin/utils/isExtensionEnabled';
 import Alert from 'flarum/common/components/Alert';
 import Button from 'flarum/common/components/Button';
+import Component, { ComponentAttrs } from 'flarum/common/Component';
 import Form from 'flarum/common/components/Form';
-import FormModal, { IFormModalAttrs } from 'flarum/common/components/FormModal';
+import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import Select from 'flarum/common/components/Select';
 import Switch from 'flarum/common/components/Switch';
 import type User from 'flarum/common/models/User';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 import extractText from 'flarum/common/utils/extractText';
+import FormGroup from 'flarum/common/components/FormGroup';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
 
-export interface IEditFeedModalAttrs extends IFormModalAttrs {
+export interface IEditFeedPageAttrs extends ComponentAttrs {
+  /** The feed to edit; a new one is created when missing. */
   feed?: Feed;
-  /** Called after a successful save. */
-  onsave?: () => void;
+  /** Called with the saved feed; `close` when the admin chose "Save & close". */
+  onsave?: (feed: Feed, close: boolean) => void;
+  oncancel?: () => void;
 }
 
 const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.admin.edit_feed.${key}`, params);
@@ -25,16 +29,20 @@ const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.adm
  * Creates or edits a feed. Other extensions add fields by extending `fields()`, keep
  * their per-feed options in `settings(namespace)`, and add attributes through `data()`.
  */
-export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEditFeedModalAttrs> extends FormModal<CustomAttrs> {
+export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEditFeedPageAttrs> extends Component<CustomAttrs> {
   feed!: Feed;
   url!: Stream<string>;
   feedTitle!: Stream<string>;
   author!: Stream<string>;
-  tagIds!: Stream<number[]>;
+  /** Tag IDs as a JSON string, the value flarum/tags' tag setting field works with. */
+  tagIds!: Stream<string>;
   publisher!: Stream<string>;
   intervalMinutes!: Stream<string>;
   fullContent!: Stream<boolean>;
   isEnabled!: Stream<boolean>;
+
+  saving = false;
+  error: Mithril.Children = null;
 
   /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
   protected settingsState: Record<string, Record<string, unknown>> = {};
@@ -47,29 +55,29 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     this.url = Stream(this.feed.url() || '');
     this.feedTitle = Stream(this.feed.title() || '');
     this.author = Stream((this.feed.user() || undefined)?.username() || app.session.user?.username() || '');
-    this.tagIds = Stream((this.feed.tagIds() || []).map(Number));
+    this.tagIds = Stream(JSON.stringify((this.feed.tagIds() || []).map(String)));
     this.publisher = Stream(this.feed.publisher() || 'discussion');
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
     this.fullContent = Stream(!!this.feed.fullContent());
     this.isEnabled = Stream(this.feed.exists ? !!this.feed.isEnabled() : true);
-
-    if (this.tagsEnabled()) {
-      app.store.find('tags').then(() => m.redraw());
-    }
   }
 
-  className() {
-    return 'EditFeedModal Modal--medium';
-  }
-
-  title() {
-    return this.feed.exists ? t('edit_title') : t('create_title');
-  }
-
-  content() {
+  view() {
     return (
-      <div className="Modal-body">
-        <Form>{this.fields().toArray()}</Form>
+      <div className="EditFeedPage">
+        <Button className="Button Button--link wfd-back" icon="fas fa-arrow-left" onclick={() => this.attrs.oncancel?.()}>
+          {app.translator.trans('walsgit-feeder.admin.feeds.back_button')}
+        </Button>
+        <h3>{this.feed.exists ? t('edit_title') : t('create_title')}</h3>
+        {this.error && (
+          <Alert type="error" dismissible={false}>
+            {this.error}
+          </Alert>
+        )}
+        {/* Flarum's Form is a <div>: the <form> makes the submit button submit. */}
+        <form onsubmit={this.onsubmit.bind(this)}>
+          <Form>{this.fields().toArray()}</Form>
+        </form>
       </div>
     );
   }
@@ -187,8 +195,14 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button type="submit" className="Button Button--primary" loading={this.loading}>
+        <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
           {t('submit_button')}
+        </Button>
+        <Button className="Button Button--primary" disabled={this.saving} onclick={(e: MouseEvent) => this.submit(e, true)}>
+          {t('submit_close_button')}
+        </Button>
+        <Button className="Button" onclick={() => this.attrs.oncancel?.()}>
+          {t('cancel_button')}
         </Button>
       </div>,
       -10
@@ -197,25 +211,36 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     return items;
   }
 
+  /**
+   * The forum's own tag rules (Tags settings), applied by Flarum's tag selector.
+   */
+  tagLimits() {
+    const setting = (key: string) => parseInt(String(app.data.settings[`flarum-tags.${key}`] ?? '0'), 10) || 0;
+
+    return {
+      min: { primary: setting('min_primary_tags'), secondary: setting('min_secondary_tags') },
+      max: { primary: setting('max_primary_tags'), secondary: setting('max_secondary_tags') },
+    };
+  }
+
+  selectedTagIds(): number[] {
+    return (JSON.parse(this.tagIds() || '[]') as string[]).map(Number);
+  }
+
+  /**
+   * The tag field of flarum/tags (the one used in extension settings), with the forum's tag rules.
+   */
   tagsField(): Mithril.Children {
-    const tags = app.store.all<any>('tags').sort((a, b) => (a.position() ?? 999) - (b.position() ?? 999));
-    const selected: number[] = this.tagIds();
-
-    const toggle = (id: number) => this.tagIds(selected.includes(id) ? selected.filter((i) => i !== id) : [...selected, id]);
-
     return (
-      <div className="Form-group">
-        <label>{t('tags_label')}</label>
-        <div className="helpText">{t('tags_help')}</div>
-        <div className="EditFeedModal-tags">
-          {tags.map((tag) => (
-            <label className="checkbox">
-              <input type="checkbox" checked={selected.includes(Number(tag.id()))} onchange={() => toggle(Number(tag.id()))} />
-              {tag.name()}
-            </label>
-          ))}
-        </div>
-        {selected.length === 0 && (
+      <div className="EditFeedPage-tags">
+        <FormGroup
+          type="flarum-tags.select-tags"
+          label={t('tags_label')}
+          help={t('tags_help')}
+          stream={this.tagIds}
+          options={{ limits: this.tagLimits(), requireParentTag: true }}
+        />
+        {this.selectedTagIds().length === 0 && this.tagLimits().min.primary > 0 && (
           <Alert type="warning" dismissible={false}>
             {t('no_tags_warning')}
           </Alert>
@@ -238,7 +263,7 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     };
 
     if (this.tagsEnabled()) {
-      data.tagIds = this.tagIds();
+      data.tagIds = this.selectedTagIds();
     }
 
     if (Object.keys(this.settingsState).length) {
@@ -248,27 +273,46 @@ export default class EditFeedModal<CustomAttrs extends IEditFeedModalAttrs = IEd
     return data;
   }
 
+  /** Enter in a field saves and stays. */
   onsubmit(e: SubmitEvent) {
     e.preventDefault();
-    this.loading = true;
+    this.save(false);
+  }
+
+  /** The buttons save explicitly, after the browser checked the required fields. */
+  submit(e: MouseEvent, close: boolean) {
+    const form = (e.currentTarget as HTMLElement).closest('form');
+
+    if (form && !form.reportValidity()) return;
+
+    this.save(close);
+  }
+
+  save(close: boolean) {
+    this.saving = true;
+    this.error = null;
 
     this.findAuthor()
       .then((user) => this.feed.save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) }))
-      .then(() => {
-        this.attrs.onsave?.();
-        this.hide();
-      })
-      .catch(() => {
-        this.loading = false;
+      .then(() => this.attrs.onsave?.(this.feed, close))
+      .catch(() => {})
+      .finally(() => {
+        this.saving = false;
         m.redraw();
       });
+  }
+
+  onerror(error: any) {
+    const errors = error?.response?.errors || [];
+    this.error = errors.map((e: any) => e.detail).join(' ') || extractText(t('save_failed'));
+    throw error;
   }
 
   findAuthor(): Promise<User> {
     const username = this.author().trim();
 
     return app.store.find<User>('users', username, { bySlug: true }, { errorHandler: () => {} }).catch((error) => {
-      this.alertAttrs = { type: 'error', content: extractText(t('author_not_found', { username })) };
+      this.error = t('author_not_found', { username });
       throw error;
     });
   }

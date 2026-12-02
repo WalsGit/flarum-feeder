@@ -1,44 +1,112 @@
-.wfd-feeds {
-  padding: 20px 0;
-  border-bottom: 1px solid var(--control-bg);
+// Menu and container, like walsgit/recycle-bin.
+.Feeder {
+  padding-top: 0 !important;
+  margin-top: 0 !important;
 
-  .Table {
-    width: 100%;
-    margin-bottom: 15px;
+  .Feeder-menu {
+    background: var(--control-bg);
+
+    .Button {
+      padding: 12px 13px;
+      border-radius: 0;
+
+      &.item-selected {
+        background: var(--control-bg-darken-10);
+      }
+    }
+  }
+
+  .Feeder-container {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+}
+
+.wfd-table {
+  width: 100%;
+  margin-bottom: 15px;
+  border-collapse: collapse;
+
+  th {
+    text-align: left;
+    font-weight: bold;
+    padding: 8px 12px;
+    background: var(--control-bg);
+    border-bottom: 1px solid var(--muted-more-color);
   }
 
   td {
     vertical-align: top;
-    padding: 8px 10px 8px 0;
+    padding: 8px 12px;
   }
+
+  tbody tr:nth-child(even) td {
+    background: var(--body-bg-shaded);
+
+    [data-theme^='dark'] & {
+      background: var(--body-bg-light);
+    }
+  }
+}
+
+.wfd-feed-name {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
 }
 
 .wfd-feed-url {
   word-break: break-all;
 }
 
-.wfd-feed-error {
-  color: var(--alert-error-color, #d83e3e);
+.wfd-favicon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--muted-color);
+
+  img {
+    width: 16px;
+    height: 16px;
+  }
 }
 
-.wfd-feed--disabled {
+.wfd-error,
+.wfd-status--failed {
+  // --alert-error-color is the text colour on red alerts (white): use the error colour itself.
+  color: var(--error-color);
+}
+
+.wfd-disabled {
   opacity: 0.6;
 }
 
-.wfd-feed-actions {
+.wfd-actions {
   white-space: nowrap;
   text-align: right;
 }
 
-.EditFeedModal-tags {
+.EditFeedPage {
+  max-width: 600px;
+}
+
+.wfd-back {
+  margin-bottom: 10px;
+  padding-left: 0;
+}
+
+.wfd-items {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  align-items: center;
+  gap: 4px 8px;
 
-  .checkbox {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: normal;
+  .Button--link {
+    padding: 0;
   }
+}
+
+.wfd-add {
+  margin-bottom: 15px;
 }

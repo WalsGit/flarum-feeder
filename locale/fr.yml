@@ -3,7 +3,8 @@ walsgit-feeder:
     description: Importez des flux RSS et Atom sous forme de discussions.
 
     feeds:
-      heading: Flux
+      feeds_tab: Flux
+      settings_tab: Réglages
       cron_help: "Les flux sont récupérés toutes les 5 minutes par le planificateur de Flarum : le serveur doit avoir la tâche cron <code>* * * * * php flarum schedule:run</code>."
       add_button: Ajouter un flux
       empty: Aucun flux pour le moment.
@@ -14,13 +15,18 @@ walsgit-feeder:
       disabled: Désactivé
       error: "{count, plural, one {# erreur d'affilée} other {# erreurs d'affilée}}"
       failed_items: "{count} en échec"
+      items_link: "{count, plural, one {# article} other {# articles}}"
       last_fetched: "Récupéré {time}"
       never_fetched: Jamais récupéré
       fetch_button: Récupérer maintenant
-      fetch_done: Le flux a été récupéré.
+      fetch_done: "Flux récupéré : {published} publié(s), {failed} en échec."
+      retry_button: Relancer les articles en échec
       fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
       edit_button: Modifier
       delete_button: Supprimer
+      items_button: Articles importés
+      back_button: Retour aux flux
+      saved: Le flux a été enregistré.
       delete_confirmation: "Supprimer le flux « {title} » ? Les discussions déjà créées sont conservées."
 
     edit_feed:
@@ -34,7 +40,7 @@ walsgit-feeder:
       author_not_found: "Aucun membre nommé « {username} »."
       tags_label: Tags
       tags_help: Tags donnés à chaque discussion. L'auteur doit avoir le droit d'y lancer des discussions.
-      no_tags_warning: Sans tag, les discussions seront très probablement refusées tant que l'extension Tags est active.
+      no_tags_warning: Votre forum exige un tag principal sur chaque discussion (réglages des tags). Sans tag, les articles de ce flux échoueront.
       publisher_label: Publier comme
       interval_label: Intervalle de récupération (minutes)
       interval_help: Laissez vide pour utiliser l'intervalle par défaut réglé plus bas (minimum 5).
@@ -43,6 +49,25 @@ walsgit-feeder:
       full_content_warning: Republier des articles entiers peut enfreindre le droit d'auteur ou les conditions d'utilisation du site source. N'activez cette option que pour des sources qui vous appartiennent ou qui l'autorisent.
       enabled_label: Activé
       submit_button: Enregistrer
+      submit_close_button: Enregistrer et fermer
+      cancel_button: Annuler
+      save_failed: Le flux n'a pas pu être enregistré.
+
+    items:
+      title: "Articles de {feed}"
+      help: Les 50 derniers articles importés de ce flux.
+      empty: Aucun article importé pour le moment.
+      item_column: Article
+      status_column: État
+      published_column: Publié
+      fetched_column: Récupéré
+      discussion_column: Discussion
+      discussion_link: "Créée {time}"
+      status_published: Publié
+      status_filtered: Filtré
+      status_failed: En échec
+      status_pending: En attente
+      back_button: Retour aux flux
 
     publishers:
       discussion: Une discussion par article
