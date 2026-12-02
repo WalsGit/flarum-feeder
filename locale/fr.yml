@@ -83,6 +83,8 @@ walsgit-feeder:
       backoff_max_hours_help: Après des erreurs répétées, un flux attend deux fois plus longtemps à chaque nouvelle erreur, jusqu'à ce délai. 0 désactive ce ralentissement.
       disable_after_errors_label: Désactiver un flux après ce nombre d'erreurs consécutives
       disable_after_errors_help: 0 ne désactive jamais un flux. Un flux désactivé se réactive depuis sa page d'édition, ce qui remet son compteur d'erreurs à zéro.
+      error_log_label: Écrire les erreurs dans un fichier journal
+      error_log_help: "Une ligne par passage ou article en échec dans <code>storage/logs/walsgit-feeder/</code>, un fichier par jour ; les 15 plus récents sont conservés."
 
   # Texte inséré dans le contenu importé (dans la langue par défaut du forum).
   lib:

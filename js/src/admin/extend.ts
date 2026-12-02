@@ -38,5 +38,6 @@ export default [
       min: 0,
       label: t('disable_after_errors_label'),
       help: t('disable_after_errors_help'),
-    })),
+    }))
+    .setting(() => ({ setting: 'walsgit-feeder.error_log', type: 'boolean', label: t('error_log_label'), help: t('error_log_help') })),
 ];

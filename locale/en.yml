@@ -83,6 +83,8 @@ walsgit-feeder:
       backoff_max_hours_help: After repeated errors, a feed waits twice as long after each new error, up to this delay. 0 disables this slowdown.
       disable_after_errors_label: Disable a feed after this many errors in a row
       disable_after_errors_help: 0 never disables a feed. A disabled feed is enabled again from its edit page, which resets its error count.
+      error_log_label: Write the errors to a log file
+      error_log_help: "One line per failed run or failed item in <code>storage/logs/walsgit-feeder/</code>, one file per day; the 15 most recent files are kept."
 
   # Text inserted in imported content (in the forum's default language).
   lib:

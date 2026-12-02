@@ -14,6 +14,8 @@ namespace Walsgit\Feeder\Tests\integration\pipeline;
 use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Extend;
+use Flarum\Foundation\Paths;
+use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
 use GuzzleHttp\Client;
@@ -25,6 +27,7 @@ use Walsgit\Feeder\Event\FeedItemFiltering;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Http\FeedFetcher;
+use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
 
 class FeedProcessorTest extends TestCase
@@ -243,5 +246,27 @@ class FeedProcessorTest extends TestCase
         $this->processor([new Response(500)])->process($feed);
 
         $this->assertFalse($feed->refresh()->is_enabled);
+    }
+
+    public function test_errors_go_to_the_log_file_only_when_enabled(): void
+    {
+        $this->app();
+        $dir = $this->app()->getContainer()->make(Paths::class)->storage.'/logs/walsgit-feeder';
+        array_map('unlink', glob("$dir/*.log") ?: []);
+
+        $this->processor([new Response(500)])->process($this->feed());
+        $this->assertSame([], glob("$dir/*.log") ?: []);
+
+        $this->app()->getContainer()->make(SettingsRepositoryInterface::class)->set(FeedLogger::SETTING, '1');
+        $this->processor([new Response(404)])->process($this->feed());
+
+        $files = glob("$dir/*.log") ?: [];
+        $this->assertCount(1, $files);
+        $log = (string) file_get_contents($files[0]);
+        $this->assertStringContainsString('run failed', $log);
+        $this->assertStringContainsString('HTTP error 404', $log);
+        $this->assertStringNotContainsString('HTTP error 500', $log);
+
+        array_map('unlink', $files);
     }
 }
