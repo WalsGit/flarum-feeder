@@ -211,11 +211,12 @@ class FeedResource extends AbstractDatabaseResource
                 ->includable()
                 ->get(fn (Feed $feed) => $feed->items()->orderByDesc('id')->limit(50)->get()->all()),
 
+            // Optional: a feed without an author publishes as the default author.
             Schema\Relationship\ToOne::make('user')
                 ->type('users')
                 ->includable()
                 ->writable()
-                ->requiredOnCreate(),
+                ->nullable(),
         ];
     }
 

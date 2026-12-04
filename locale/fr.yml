@@ -37,10 +37,8 @@ walsgit-feeder:
       title_label: Nom
       title_help: Affiché seulement dans cette liste. Laissez vide pour afficher l'URL.
       author_label: Auteur
-      author_help: Le membre qui publie les discussions. Ses permissions s'appliquent (tags, approbation…).
-      author_button: Choisir un membre
-      author_none: Aucun membre choisi
-      author_required: Choisissez le membre qui publie les discussions.
+      author_help: Le membre qui publie les discussions. Ses permissions s'appliquent (tags, approbation…). Sans auteur, c'est l'auteur par défaut des réglages qui publie.
+      author_use_default: Utiliser l'auteur par défaut
       tags_label: Tags
       tags_help: Tags donnés à chaque discussion. L'auteur doit avoir le droit d'y lancer des discussions.
       no_tags_warning: Votre forum exige un tag principal sur chaque discussion (réglages des tags). Sans tag, les articles de ce flux échoueront.
@@ -82,7 +80,12 @@ walsgit-feeder:
     publishers:
       discussion: Une discussion par article
 
+    author_picker:
+      choose_button: Choisir un membre
     settings:
+      default_author_label: Auteur par défaut
+      default_author_help: Choisissez le membre qui publie les items des flux. Vous pouvez choisir un autre auteur pour chaque flux dans ses options.
+      default_author_reset: Utiliser l'admin principal
       excerpt_length_label: Longueur de l'extrait (caractères)
       excerpt_length_help: Longueur de l'extrait importé quand un flux n'importe pas le contenu complet.
       default_interval_label: Intervalle de récupération par défaut (minutes)

@@ -2,6 +2,7 @@ import app from 'flarum/admin/app';
 import Extend from 'flarum/common/extenders';
 import commonExtend from '../common/extend';
 import FeedsPage from './components/FeedsPage';
+import DefaultAuthorSetting from './components/DefaultAuthorSetting';
 
 const t = (key: string) => app.translator.trans(`walsgit-feeder.admin.settings.${key}`);
 
@@ -10,6 +11,13 @@ export default [
 
   new Extend.Admin()
     .page(FeedsPage)
+    .setting(
+      () =>
+        function (this: any) {
+          return m(DefaultAuthorSetting, { stream: this.setting('walsgit-feeder.default_user_id') });
+        },
+      100
+    )
     .setting(() => ({
       setting: 'walsgit-feeder.excerpt_length',
       type: 'number',

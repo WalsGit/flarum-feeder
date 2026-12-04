@@ -37,10 +37,8 @@ walsgit-feeder:
       title_label: Name
       title_help: Only shown in this list. Leave empty to show the URL.
       author_label: Author
-      author_help: The member who posts the discussions. Their permissions apply (tags, approval…).
-      author_button: Choose a member
-      author_none: No member chosen
-      author_required: Choose the member who posts the discussions.
+      author_help: The member who posts the discussions. Their permissions apply (tags, approval…). Without one, the default author set in the settings posts.
+      author_use_default: Use the default author
       tags_label: Tags
       tags_help: Tags given to each discussion. The author must be allowed to start discussions in them.
       no_tags_warning: Your forum requires a primary tag on each discussion (Tags settings). Without one, the items of this feed will fail.
@@ -82,7 +80,12 @@ walsgit-feeder:
     publishers:
       discussion: One discussion per item
 
+    author_picker:
+      choose_button: Choose a member
     settings:
+      default_author_label: Default author
+      default_author_help: Choose the member who publishes the feed items. You can set a different author for each feed in its options.
+      default_author_reset: Use the main admin
       excerpt_length_label: Excerpt length (characters)
       excerpt_length_help: Length of the excerpt imported when a feed does not import the full content.
       default_interval_label: Default fetch interval (minutes)

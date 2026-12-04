@@ -8,15 +8,14 @@ import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import Select from 'flarum/common/components/Select';
 import Switch from 'flarum/common/components/Switch';
 import type User from 'flarum/common/models/User';
-import Avatar from 'flarum/common/components/Avatar';
-import UserSelectionModal from 'flarum/common/components/UserSelectionModal';
-import username from 'flarum/common/helpers/username';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
 import extractText from 'flarum/common/utils/extractText';
 import FormGroup from 'flarum/common/components/FormGroup';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
+import AuthorPicker from './AuthorPicker';
+import { defaultAuthorId, loadUsers } from './DefaultAuthorSetting';
 
 export interface IEditFeedPageAttrs extends ComponentAttrs {
   /** The feed to edit; a new one is created when missing. */
@@ -58,7 +57,9 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
 
     this.url = Stream(this.feed.url() || '');
     this.feedTitle = Stream(this.feed.title() || '');
-    this.author = Stream<User | null>(this.feed.exists ? this.feed.user() || null : app.session.user || null);
+    // null = the default author (settings).
+    this.author = Stream<User | null>(this.feed.exists ? this.feed.user() || null : null);
+    loadUsers([defaultAuthorId()]);
     this.tagIds = Stream(JSON.stringify((this.feed.tagIds() || []).map(String)));
     this.publisher = Stream(this.feed.publisher() || 'discussion');
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
@@ -129,12 +130,12 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       <div className="Form-group">
         <label>{t('author_label')}</label>
         <div className="helpText">{t('author_help')}</div>
-        <div className="wfd-author">
-          {this.author() ? [<Avatar user={this.author()} />, <strong>{username(this.author())}</strong>] : <em>{t('author_none')}</em>}
-          <Button className="Button" icon="fas fa-user-edit" onclick={() => this.chooseAuthor()}>
-            {t('author_button')}
-          </Button>
-        </div>
+        <AuthorPicker
+          user={this.author()}
+          onchange={this.author}
+          fallback={app.store.getById<User>('users', defaultAuthorId() || '') || null}
+          clearLabel={t('author_use_default')}
+        />
       </div>,
       80
     );
@@ -310,26 +311,9 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     this.save(close);
   }
 
-  /** Flarum's member picker, limited to one member. */
-  chooseAuthor() {
-    app.modal.show(UserSelectionModal, {
-      title: extractText(t('author_label')),
-      maxItems: 1,
-      selected: this.author() ? [this.author()!] : [],
-      onsubmit: (users: User[]) => {
-        this.author(users[0] || null);
-        m.redraw();
-      },
-    });
-  }
-
   save(close: boolean) {
-    const user = this.author();
-
-    if (!user) {
-      this.error = t('author_required');
-      return;
-    }
+    // `{ data: null }` removes the author (a plain null is skipped by Model.save).
+    const user = this.author() || ({ data: null } as any);
 
     this.saving = true;
     this.error = null;
