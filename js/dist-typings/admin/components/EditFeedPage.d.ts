@@ -26,6 +26,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     intervalMinutes: Stream<string>;
     fullContent: Stream<boolean>;
     useItemDate: Stream<boolean>;
+    futureItemsOnly: Stream<boolean>;
+    initialItems: Stream<string>;
     isEnabled: Stream<boolean>;
     saving: boolean;
     error: Mithril.Children;
