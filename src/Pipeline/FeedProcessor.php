@@ -15,6 +15,7 @@ use Carbon\Carbon;
 use DateTimeImmutable;
 use Flarum\Locale\TranslatorInterface;
 use Flarum\Settings\SettingsRepositoryInterface;
+use Flarum\User\User;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Throwable;
@@ -56,6 +57,7 @@ class FeedProcessor
         private readonly TranslatorInterface $translator,
         private readonly FeedSchedule $schedule,
         private readonly FeedLogger $log,
+        private readonly FeedAuthor $author,
     ) {
     }
 
@@ -74,8 +76,10 @@ class FeedProcessor
                 throw new FeedRunException("Unknown publisher \"$feed->publisher\" (is the extension that provides it enabled?)");
             }
 
-            if ($feed->user === null) {
-                throw new FeedRunException("The feed's author does not exist anymore.");
+            $actor = $this->author->for($feed);
+
+            if ($actor === null) {
+                throw new FeedRunException('No author: the feed has none and no default author was found.');
             }
 
             $fetched = $this->fetcher->fetch($feed->url, $force ? null : $feed->etag, $force ? null : $feed->last_modified);
@@ -101,7 +105,7 @@ class FeedProcessor
         $result->remaining = max(0, count($new) - $max);
 
         foreach (array_slice($new, 0, $max) as $item) {
-            $this->processItem($feed, $item, $result);
+            $this->processItem($feed, $item, $result, $actor);
         }
 
         // With items left over, keep the old validators: a 304 next time would hide them.
@@ -146,7 +150,7 @@ class FeedProcessor
         return $new;
     }
 
-    private function processItem(Feed $feed, FeedItemData $item, FeedRunResult $result): void
+    private function processItem(Feed $feed, FeedItemData $item, FeedRunResult $result, User $actor): void
     {
         $feedItem = null;
 
@@ -168,7 +172,7 @@ class FeedProcessor
                 return;
             }
 
-            $payload = $this->payload($feed, $item);
+            $payload = $this->payload($feed, $item, $actor);
             $this->events->dispatch(new BeforePublish($feed, $feedItem, $item, $payload));
 
             $published = $this->publishers->get($feed->publisher)?->publish($feed, $feedItem, $payload);
@@ -233,7 +237,7 @@ class FeedProcessor
         return $feedItem;
     }
 
-    private function payload(Feed $feed, FeedItemData $item): PublishPayload
+    private function payload(Feed $feed, FeedItemData $item, User $actor): PublishPayload
     {
         $title = $item->title !== '' ? $item->title : $this->translator->trans('walsgit-feeder.lib.untitled');
 
@@ -267,7 +271,7 @@ class FeedProcessor
             title: $title,
             content: $body !== '' ? $body : $title,
             tagIds: array_values(array_map('intval', $feed->tag_ids ?? [])),
-            actor: $feed->user,
+            actor: $actor,
             date: $feed->use_item_date ? $this->itemDate($item) : null,
         );
     }

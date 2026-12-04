@@ -146,9 +146,12 @@ class FeedApiTest extends TestCase
         $this->assertSame(1, Feed::query()->count());
     }
 
-    public function test_an_author_is_required(): void
+    public function test_the_author_is_optional(): void
     {
-        $this->assertSame(422, $this->sendFeed('POST', '/api/walsgit-feeder-feeds', ['url' => 'https://example.com/rss'])->getStatusCode());
+        $response = $this->sendFeed('POST', '/api/walsgit-feeder-feeds', ['url' => 'https://example.com/rss']);
+
+        $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertNull(Feed::query()->latest('id')->firstOrFail()->user_id);
     }
 
     public function test_update_keeps_the_settings_of_other_namespaces(): void

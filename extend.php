@@ -19,6 +19,7 @@ use Illuminate\Console\Scheduling\Event;
 use Walsgit\Feeder\Api\FeedItemResource;
 use Walsgit\Feeder\Api\FeedResource;
 use Walsgit\Feeder\Console\FetchFeedsCommand;
+use Walsgit\Feeder\Pipeline\FeedAuthor;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
 use Walsgit\Feeder\Pipeline\FeedSchedule;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
@@ -40,6 +41,11 @@ return [
             Schema\Arr::make('walsgitFeederPublishers')
                 ->visible(fn ($forum, Context $context) => $context->getActor()->isAdmin())
                 ->get(fn () => resolve(PublisherRegistry::class)->keys()),
+            // The author used when no default author is chosen (shown in the admin).
+            Schema\Str::make('walsgitFeederMainAdminId')
+                ->nullable()
+                ->visible(fn ($forum, Context $context) => $context->getActor()->isAdmin())
+                ->get(fn () => ($id = resolve(FeedAuthor::class)->mainAdmin()?->id) ? (string) $id : null),
         ]),
 
     (new Extend\ServiceProvider())

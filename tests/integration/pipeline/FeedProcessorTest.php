@@ -314,4 +314,20 @@ class FeedProcessorTest extends TestCase
         $inline = Discussion::query()->where('title', 'Image in the description')->firstOrFail();
         $this->assertSame(1, substr_count((string) $inline->firstPost?->content, 'https://example.com/uploads/a.webp'));
     }
+
+    public function test_a_feed_without_author_publishes_as_the_main_admin(): void
+    {
+        $this->processor([$this->rss()])->process($this->feed(['user_id' => null, 'tag_ids' => [1]]));
+
+        $this->assertSame([1], Discussion::query()->pluck('user_id')->unique()->values()->all());
+    }
+
+    public function test_a_feed_without_author_publishes_as_the_default_author(): void
+    {
+        $this->setting('walsgit-feeder.default_user_id', '2');
+
+        $this->processor([$this->rss()])->process($this->feed(['user_id' => null]));
+
+        $this->assertSame([2], Discussion::query()->pluck('user_id')->unique()->values()->all());
+    }
 }

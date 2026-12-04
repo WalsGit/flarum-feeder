@@ -61,7 +61,7 @@ What a publisher will publish. Built by the free extension from the feed and the
 | `title` | `string` | Discussion title. |
 | `content` | `string` | **Markdown**, already sanitized. If you set it from feed HTML, run it through `Content\ContentConverter` first. |
 | `tagIds` | `int[]` | From the feed. Ignored when `flarum/tags` is disabled. |
-| `actor` | `User` | The feed's author. Permission checks run as this user. |
+| `actor` | `User` | The feed's author, or the default author when the feed has none (`Pipeline\FeedAuthor`). Permission checks run as this user. |
 | `meta` | `array` | Free-form, namespaced keys (`pro.*`), for data passed between listeners and the publisher. Not persisted. |
 | `date` | `?DateTimeInterface` | Date given to what is published; `null` = the time it is published. Set to the item's date (`publishedAt`, else `updatedAt`) when the feed's `use_item_date` is on and that date is not in the future. `DiscussionPublisher` applies it to the discussion (`created_at`, `last_posted_at`) and its first post after creating them through the API. |
 
@@ -82,7 +82,7 @@ Events and publishers receive these Eloquent models. Read them freely; write onl
 
 ### `Feed` (draft)
 
-Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
@@ -145,7 +145,8 @@ Fired after a successful publication and after the item row was updated.
 - Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later).
 - Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
 - Flarum setting `walsgit-feeder.backoff_max_hours` (default `24`, `0` = no backoff): after a failed run, the next one waits the feed's interval × 2^(`error_count` − 1), capped at this delay (never less than the interval). A successful run resets `error_count` and the normal interval.
-- Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, missing author), not failed items.
+- Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, no author at all), not failed items.
+- Flarum setting `walsgit-feeder.default_user_id` (default empty = the main admin, the oldest member of the Admin group): publishes for feeds without an author, or whose author was deleted. `Pipeline\FeedAuthor::for(Feed)` resolves the author of a feed.
 - Flarum setting `walsgit-feeder.error_log` (default `false`): writes one line per failed run and per failed item to `storage/logs/walsgit-feeder/feeder-errors-YYYY-MM-DD.log` (`Log\FeedLogger`); the 15 most recent files are kept.
 - Runs are started by `php flarum feeder:fetch` (scheduled every 5 minutes; needs the `php flarum schedule:run` cron). With a queue configured, each feed runs in its own `Job\FetchFeedJob`.
 - A disabled feed never runs: not by the scheduler, `feeder:fetch --feed=ID`, a queued job or the admin `fetch` / `retry-failed` endpoints.
@@ -214,7 +215,7 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 - `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}`.
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
-- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, required on create).
+- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
 - Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `createdAt`.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
