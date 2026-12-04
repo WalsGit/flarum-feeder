@@ -13,6 +13,8 @@ namespace Walsgit\Feeder\Api;
 
 use Flarum\Api\Context as FlarumContext;
 use Flarum\Api\Endpoint;
+use Flarum\Api\Resource\DiscussionResource;
+use Flarum\Discussion\Discussion;
 use Flarum\Api\Resource\AbstractDatabaseResource;
 use Flarum\Api\Schema;
 use Flarum\Extension\ExtensionManager;
@@ -62,6 +64,8 @@ class FeedResource extends AbstractDatabaseResource
             'items',
             'items as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
             'items as published_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PUBLISHED),
+            // discussion_id is nulled when the discussion is deleted: these still exist.
+            'items as discussions_count' => fn (Builder $q) => $q->whereNotNull('discussion_id'),
         ]);
     }
 
@@ -100,6 +104,29 @@ class FeedResource extends AbstractDatabaseResource
                     return $this->runNow($feed, $context);
                 }),
         ];
+    }
+
+    /**
+     * `DELETE /{id}?deleteDiscussions=1` also deletes, for good, the discussions the feed created.
+     *
+     * @param Feed $model
+     */
+    public function deleting(object $model, Context $context): void
+    {
+        if (! $context instanceof FlarumContext || ! $context->queryParam('deleteDiscussions')) {
+            return;
+        }
+
+        /** @var DiscussionResource $discussions */
+        $discussions = $context->api->getResource(DiscussionResource::class);
+        $actor = $context->getActor();
+        $ids = $model->items()->whereNotNull('discussion_id')->pluck('discussion_id');
+
+        // The discussion resource's own delete action: other extensions, the search index and the counters follow.
+        foreach (Discussion::query()->whereIn('id', $ids)->get() as $discussion) {
+            $actor->assertCan('delete', $discussion);
+            $discussions->deleteAction($discussion, $context);
+        }
     }
 
     /**
@@ -214,6 +241,8 @@ class FeedResource extends AbstractDatabaseResource
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
             Schema\Integer::make('publishedItemCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('published_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_PUBLISHED)->count())),
+            Schema\Integer::make('discussionCount')
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('discussions_count') ?? $feed->items()->whereNotNull('discussion_id')->count())),
             Schema\DateTime::make('createdAt')->property('created_at'),
 
             // The last 50 imported items, for the admin items page (include=latestItems.discussion).

@@ -28,7 +28,6 @@ walsgit-feeder:
       items_button: Articles importés
       back_button: Retour aux flux
       saved: Le flux a été enregistré.
-      delete_confirmation: "Supprimer le flux « {title} » ? Les discussions déjà créées sont conservées."
 
     edit_feed:
       create_title: Ajouter un flux
@@ -84,6 +83,12 @@ walsgit-feeder:
     publishers:
       discussion: Une discussion par article
 
+    delete_feed:
+      title: Supprimer le flux
+      confirmation: "Supprimer le flux « {title} » ?"
+      delete_discussions_label: "Supprimer aussi {count, plural, one {la discussion créée} other {les # discussions créées}} par ce flux"
+      delete_discussions_warning: Les discussions et toutes leurs réponses seront supprimées définitivement. Impossible de revenir en arrière.
+      submit_button: Supprimer
     author_picker:
       choose_button: Choisir un membre
     settings:

@@ -60,6 +60,9 @@ export default class Feed extends Model {
   publishedItemCount() {
     return Model.attribute<number>('publishedItemCount').call(this);
   }
+  discussionCount() {
+    return Model.attribute<number>('discussionCount').call(this);
+  }
   latestItems() {
     return Model.hasMany<FeedItem>('latestItems').call(this);
   }

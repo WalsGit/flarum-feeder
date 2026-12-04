@@ -28,7 +28,6 @@ walsgit-feeder:
       items_button: Imported items
       back_button: Back to the feeds
       saved: The feed was saved.
-      delete_confirmation: "Delete the feed \"{title}\"? The discussions already created are kept."
 
     edit_feed:
       create_title: Add a feed
@@ -84,6 +83,12 @@ walsgit-feeder:
     publishers:
       discussion: One discussion per item
 
+    delete_feed:
+      title: Delete the feed
+      confirmation: "Delete the feed \"{title}\"?"
+      delete_discussions_label: "Also delete the {count, plural, one {discussion} other {# discussions}} created by this feed"
+      delete_discussions_warning: The discussions and all their replies will be deleted for good. This cannot be undone.
+      submit_button: Delete
     author_picker:
       choose_button: Choose a member
     settings:

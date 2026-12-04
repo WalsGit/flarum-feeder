@@ -12,6 +12,7 @@
 namespace Walsgit\Feeder\Tests\integration\api;
 
 use Carbon\Carbon;
+use Flarum\Discussion\Discussion;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
@@ -175,6 +176,44 @@ class FeedApiTest extends TestCase
     {
         $this->assertSame(204, $this->send($this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1]))->getStatusCode());
         $this->assertNull(Feed::query()->find(1));
+    }
+
+    /**
+     * Imports the 3 items of the fixture feed: 3 discussions.
+     */
+    private function importFixtureFeed(): void
+    {
+        $this->app();
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler([
+            new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml')),
+        ]))]);
+        $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher($client));
+
+        $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 1]));
+        $this->assertSame(3, Discussion::query()->count());
+    }
+
+    public function test_delete_keeps_the_discussions_by_default(): void
+    {
+        $this->importFixtureFeed();
+
+        $response = $this->send($this->request('GET', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1]));
+        $this->assertSame(3, json_decode((string) $response->getBody(), true)['data']['attributes']['discussionCount']);
+
+        $this->assertSame(204, $this->send($this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1]))->getStatusCode());
+        $this->assertSame(3, Discussion::query()->count());
+    }
+
+    public function test_delete_can_delete_the_discussions_too(): void
+    {
+        $this->importFixtureFeed();
+
+        $request = $this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1])->withQueryParams(['deleteDiscussions' => '1']);
+
+        $response = $this->send($request);
+        $this->assertSame(204, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertNull(Feed::query()->find(1));
+        $this->assertSame(0, Discussion::query()->count());
     }
 
     public function test_fetch_now_runs_the_feed(): void
