@@ -10,6 +10,7 @@ import humanTime from 'flarum/common/utils/humanTime';
 import type Mithril from 'mithril';
 import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Feed from '../../common/models/Feed';
+import DeleteFeedModal from './DeleteFeedModal';
 import EditFeedPage from './EditFeedPage';
 import FeedItemsPage from './FeedItemsPage';
 
@@ -334,8 +335,6 @@ export default class FeedsPage extends ExtensionPage {
   }
 
   remove(feed: Feed) {
-    if (!confirm(extractText(t('delete_confirmation', { title: feed.title() || feed.url() })))) return;
-
-    feed.delete().then(() => m.redraw());
+    app.modal.show(DeleteFeedModal, { feed, ondelete: () => m.redraw() });
   }
 }

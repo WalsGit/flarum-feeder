@@ -241,11 +241,11 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
-          {t('submit_button')}
-        </Button>
-        <Button className="Button Button--primary" disabled={this.saving} onclick={(e: MouseEvent) => this.submit(e, true)}>
+        <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, true)}>
           {t('submit_close_button')}
+        </Button>
+        <Button className="Button Button--primary" disabled={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
+          {t('submit_button')}
         </Button>
         <Button className="Button" onclick={() => this.attrs.oncancel?.()}>
           {t('cancel_button')}

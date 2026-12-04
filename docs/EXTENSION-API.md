@@ -215,11 +215,11 @@ The `settings` attribute is exposed on the feed API resource, which is admin-onl
 
 JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint:
 
-- `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}`.
+- `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed).
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
 - Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
-- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `createdAt`.
+- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `discussionCount` (discussions created by the feed that still exist), `createdAt`.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
 ## Admin feed form (ItemList)
