@@ -11,10 +11,13 @@
 
 namespace Walsgit\Feeder\Publisher;
 
+use Carbon\Carbon;
+use DateTimeInterface;
 use Flarum\Api\JsonApi;
 use Flarum\Api\Resource\DiscussionResource;
 use Flarum\Discussion\Discussion;
 use Flarum\Extension\ExtensionManager;
+use Flarum\Post\Post;
 use Throwable;
 use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Feed;
@@ -64,6 +67,24 @@ class DiscussionPublisher implements Publisher
             throw new PublishException(ErrorMessage::from($e), 0, $e);
         }
 
+        if ($payload->date !== null) {
+            $this->backdate($discussion, $payload->date);
+        }
+
         return new PublishResult($discussion->id, $discussion->first_post_id);
+    }
+
+    /**
+     * The API cannot set a creation date: once created, the discussion and its first post get the item's date.
+     */
+    private function backdate(Discussion $discussion, DateTimeInterface $date): void
+    {
+        $date = Carbon::instance($date);
+
+        Post::query()->whereKey($discussion->first_post_id)->update(['created_at' => $date]);
+
+        $discussion->created_at = $date;
+        $discussion->last_posted_at = $date;
+        $discussion->save();
     }
 }

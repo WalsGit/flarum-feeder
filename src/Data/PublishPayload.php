@@ -11,6 +11,7 @@
 
 namespace Walsgit\Feeder\Data;
 
+use DateTimeInterface;
 use Flarum\User\User;
 
 /**
@@ -22,6 +23,7 @@ class PublishPayload
      * @param string               $content Markdown, already sanitized (use Content\ContentConverter for feed HTML)
      * @param list<int>            $tagIds  ignored when flarum/tags is disabled
      * @param array<string, mixed> $meta    namespaced keys (`pro.*`), not persisted
+     * @param DateTimeInterface|null $date  date given to what is published; null = the time it is published
      */
     public function __construct(
         public string $title,
@@ -29,6 +31,7 @@ class PublishPayload
         public array $tagIds,
         public User $actor,
         public array $meta = [],
+        public ?DateTimeInterface $date = null,
     ) {
     }
 }

@@ -175,6 +175,9 @@ class FeedResource extends AbstractDatabaseResource
 
                     $feed->is_enabled = $value;
                 }),
+            Schema\Boolean::make('useItemDate')
+                ->property('use_item_date')
+                ->writable(),
             Schema\Boolean::make('fullContent')
                 ->property('full_content')
                 ->writable(),

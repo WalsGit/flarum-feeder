@@ -49,6 +49,8 @@ walsgit-feeder:
       interval_help: Laissez vide pour utiliser l'intervalle par défaut réglé plus bas (minimum 5).
       full_content_label: Importer le contenu complet
       full_content_help: Désactivé, chaque discussion contient un extrait et un lien vers la source.
+      use_item_date_label: Dater les discussions avec la date de l'article
+      use_item_date_help: Désactivé, une discussion est datée de sa création. Activé, elle prend la date indiquée par le flux (s'il n'y en a pas, ou si elle est dans le futur, la date de création est gardée). Les discussions antidatées apparaissent plus bas dans la liste « Dernières ».
       full_content_warning: Republier des articles entiers peut enfreindre le droit d'auteur ou les conditions d'utilisation du site source. N'activez cette option que pour des sources qui vous appartiennent ou qui l'autorisent.
       enabled_label: Activé
       submit_button: Enregistrer

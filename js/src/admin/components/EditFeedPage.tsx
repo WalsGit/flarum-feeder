@@ -42,6 +42,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   publisher!: Stream<string>;
   intervalMinutes!: Stream<string>;
   fullContent!: Stream<boolean>;
+  useItemDate!: Stream<boolean>;
   isEnabled!: Stream<boolean>;
 
   saving = false;
@@ -62,6 +63,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     this.publisher = Stream(this.feed.publisher() || 'discussion');
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
     this.fullContent = Stream(!!this.feed.fullContent());
+    this.useItemDate = Stream(!!this.feed.useItemDate());
     this.isEnabled = Stream(this.feed.exists ? !!this.feed.isEnabled() : true);
   }
 
@@ -191,6 +193,17 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     );
 
     items.add(
+      'useItemDate',
+      <div className="Form-group">
+        <Switch state={this.useItemDate()} onchange={this.useItemDate}>
+          {t('use_item_date_label')}
+        </Switch>
+        <div className="helpText">{t('use_item_date_help')}</div>
+      </div>,
+      30
+    );
+
+    items.add(
       'enabled',
       <div className="Form-group">
         <Switch state={this.isEnabled()} onchange={this.isEnabled}>
@@ -267,6 +280,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       publisher: this.publisher(),
       intervalMinutes: this.intervalMinutes() ? parseInt(this.intervalMinutes(), 10) : null,
       fullContent: this.fullContent(),
+      useItemDate: this.useItemDate(),
       isEnabled: this.isEnabled(),
     };
 

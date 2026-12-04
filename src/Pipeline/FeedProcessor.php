@@ -12,6 +12,7 @@
 namespace Walsgit\Feeder\Pipeline;
 
 use Carbon\Carbon;
+use DateTimeImmutable;
 use Flarum\Locale\TranslatorInterface;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -261,7 +262,18 @@ class FeedProcessor
             content: $body !== '' ? $body : $title,
             tagIds: array_values(array_map('intval', $feed->tag_ids ?? [])),
             actor: $feed->user,
+            date: $feed->use_item_date ? $this->itemDate($item) : null,
         );
+    }
+
+    /**
+     * The item's own date, or null (= now) when it has none or claims to be in the future.
+     */
+    private function itemDate(FeedItemData $item): ?DateTimeImmutable
+    {
+        $date = $item->publishedAt ?? $item->updatedAt;
+
+        return $date !== null && $date->getTimestamp() <= time() ? $date : null;
     }
 
     private function recordSuccess(Feed $feed, bool $hasRemaining = false): void
