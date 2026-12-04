@@ -50,7 +50,7 @@ class FeedApiTest extends TestCase
                 ['id' => 1, 'name' => 'News', 'slug' => 'news', 'position' => 0],
             ],
             Feed::class => [
-                ['id' => 1, 'url' => self::FEED_URL, 'user_id' => 2, 'tag_ids' => '[1]', 'publisher' => 'discussion', 'is_enabled' => true, 'full_content' => false, 'error_count' => 0, 'settings' => json_encode(['other' => ['kept' => true]])],
+                ['id' => 1, 'url' => self::FEED_URL, 'user_id' => 2, 'tag_ids' => '[1]', 'publisher' => 'discussion', 'is_enabled' => true, 'full_content' => false, 'future_items_only' => false, 'initial_items' => 100, 'error_count' => 0, 'settings' => json_encode(['other' => ['kept' => true]])],
             ],
         ]);
     }

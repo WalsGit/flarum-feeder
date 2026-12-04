@@ -45,6 +45,9 @@ walsgit-feeder:
       publisher_label: Publish as
       interval_label: Fetch interval (minutes)
       interval_help: Leave empty to use the default interval set below (minimum 5).
+      future_items_only_label: Publish future items only
+      future_items_only_help: Used by the first fetch only. On, the items already in the feed are not published. Off, the newest ones are, up to the number below.
+      initial_items_label: Number of current items to publish
       full_content_label: Import the full content
       full_content_help: Off, each discussion gets an excerpt and a link to the source.
       use_item_date_label: Date discussions with the item's date
@@ -75,6 +78,7 @@ walsgit-feeder:
       status_filtered: Filtered
       status_failed: Failed
       status_pending: Pending
+      status_skipped: Skipped
       back_button: Back to the feeds
 
     publishers:

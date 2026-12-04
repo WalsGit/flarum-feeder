@@ -63,6 +63,8 @@ class FetchFeedsCommandTest extends ConsoleTestCase
         $feed = new Feed();
         $feed->url = 'https://93.184.215.14/feed.xml';
         $feed->user_id = 2;
+        $feed->future_items_only = false;
+        $feed->initial_items = 100;
         $feed->forceFill($attributes)->save();
 
         return $feed;

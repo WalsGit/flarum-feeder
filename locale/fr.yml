@@ -45,6 +45,9 @@ walsgit-feeder:
       publisher_label: Publier comme
       interval_label: Intervalle de récupération (minutes)
       interval_help: Laissez vide pour utiliser l'intervalle par défaut réglé plus bas (minimum 5).
+      future_items_only_label: Publier uniquement les futurs articles
+      future_items_only_help: Utilisé à la première récupération seulement. Activé, les articles déjà présents dans le flux ne sont pas publiés. Désactivé, les plus récents le sont, jusqu'au nombre ci-dessous.
+      initial_items_label: Nombre d'articles actuels à publier
       full_content_label: Importer le contenu complet
       full_content_help: Désactivé, chaque discussion contient un extrait et un lien vers la source.
       use_item_date_label: Dater les discussions avec la date de l'article
@@ -75,6 +78,7 @@ walsgit-feeder:
       status_filtered: Filtré
       status_failed: En échec
       status_pending: En attente
+      status_skipped: Ignoré
       back_button: Retour aux flux
 
     publishers:

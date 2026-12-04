@@ -85,6 +85,9 @@ class FeedProcessorTest extends TestCase
         $feed->url = self::FEED_URL;
         $feed->user_id = 2;
         $feed->tag_ids = [1];
+        // Publish what the fixture feeds hold (the first-run options have their own tests).
+        $feed->future_items_only = false;
+        $feed->initial_items = 100;
         $feed->forceFill($attributes)->save();
 
         return $feed;
@@ -136,6 +139,38 @@ class FeedProcessorTest extends TestCase
         $this->assertSame(0, $second->published);
         $this->assertSame(3, FeedItem::query()->count());
         $this->assertSame(3, Discussion::query()->count());
+    }
+
+    public function test_the_first_run_publishes_only_future_items_by_default(): void
+    {
+        $later = str_replace('urn:example:1', 'urn:example:9', (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml'));
+        $processor = $this->processor([$this->rss(), new Response(200, [], $later)]);
+        $feed = $this->feed(['future_items_only' => true]);
+
+        $first = $processor->process($feed);
+
+        $this->assertSame(0, $first->published);
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_SKIPPED)->count());
+        $this->assertSame(0, Discussion::query()->count());
+
+        // Later runs publish what is new.
+        $second = $processor->process($feed, true);
+
+        $this->assertSame(1, $second->published);
+        $this->assertSame('urn:example:9', FeedItem::query()->where('status', FeedItem::STATUS_PUBLISHED)->value('guid'));
+    }
+
+    public function test_the_first_run_can_publish_the_newest_current_items(): void
+    {
+        $processor = $this->processor([$this->rss()]);
+        $feed = $this->feed(['future_items_only' => false, 'initial_items' => 1]);
+
+        $result = $processor->process($feed);
+
+        $this->assertSame(1, $result->published);
+        // The only dated item is the newest.
+        $this->assertSame('urn:example:1', FeedItem::query()->where('status', FeedItem::STATUS_PUBLISHED)->value('guid'));
+        $this->assertSame(2, FeedItem::query()->where('status', FeedItem::STATUS_SKIPPED)->count());
     }
 
     public function test_full_content_is_converted_and_sanitized(): void

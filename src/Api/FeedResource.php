@@ -61,6 +61,7 @@ class FeedResource extends AbstractDatabaseResource
         $query->withCount([
             'items',
             'items as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
+            'items as published_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PUBLISHED),
         ]);
     }
 
@@ -178,6 +179,14 @@ class FeedResource extends AbstractDatabaseResource
             Schema\Boolean::make('useItemDate')
                 ->property('use_item_date')
                 ->writable(),
+            Schema\Boolean::make('futureItemsOnly')
+                ->property('future_items_only')
+                ->writable(),
+            Schema\Integer::make('initialItems')
+                ->property('initial_items')
+                ->writable()
+                ->min(0)
+                ->max(100),
             Schema\Boolean::make('fullContent')
                 ->property('full_content')
                 ->writable(),
@@ -203,6 +212,8 @@ class FeedResource extends AbstractDatabaseResource
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('items_count') ?? $feed->items()->count())),
             Schema\Integer::make('failedItemCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
+            Schema\Integer::make('publishedItemCount')
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('published_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_PUBLISHED)->count())),
             Schema\DateTime::make('createdAt')->property('created_at'),
 
             // The last 50 imported items, for the admin items page (include=latestItems.discussion).

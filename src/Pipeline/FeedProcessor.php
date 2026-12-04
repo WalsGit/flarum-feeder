@@ -99,7 +99,13 @@ class FeedProcessor
             return $result;
         }
 
+        $firstRun = ! $feed->items()->exists();
         $new = $this->newItems($feed, $items);
+
+        if ($firstRun) {
+            $new = $this->skipOldItems($feed, $new);
+        }
+
         $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
         $max = $max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN;
         $result->remaining = max(0, count($new) - $max);
@@ -148,6 +154,28 @@ class FeedProcessor
         usort($new, fn (FeedItemData $a, FeedItemData $b) => $date($a) <=> $date($b));
 
         return $new;
+    }
+
+    /**
+     * First run only: stores the items already in the feed as `skipped`, except the newest
+     * `initial_items` when the feed does not publish future items only.
+     *
+     * shortcut: "first run" = no item stored yet, so a feed empty at its first run treats its first items as old; add a flag on the feed if that matters.
+     *
+     * @param list<FeedItemData> $new oldest first
+     *
+     * @return list<FeedItemData> the items to publish
+     */
+    private function skipOldItems(Feed $feed, array $new): array
+    {
+        $keep = $feed->future_items_only ? 0 : max(0, $feed->initial_items);
+        $skipped = array_slice($new, 0, max(0, count($new) - $keep));
+
+        foreach ($skipped as $item) {
+            $this->store($feed, $item, null, FeedItem::STATUS_SKIPPED);
+        }
+
+        return array_slice($new, count($skipped));
     }
 
     private function processItem(Feed $feed, FeedItemData $item, FeedRunResult $result, User $actor): void
@@ -212,7 +240,7 @@ class FeedProcessor
      * Stores the item row. The unique index is the duplicate guarantee: a violation means
      * another run imported it first.
      */
-    private function store(Feed $feed, FeedItemData $item, ?string $filterReason): ?FeedItem
+    private function store(Feed $feed, FeedItemData $item, ?string $filterReason, ?string $status = null): ?FeedItem
     {
         $feedItem = new FeedItem();
         $feedItem->feed_id = $feed->id;
@@ -222,6 +250,10 @@ class FeedProcessor
         $feedItem->title = $item->title !== '' ? $item->title : null;
         $feedItem->content_hash = $item->contentHash;
         $feedItem->source_published_at = $item->publishedAt !== null ? Carbon::instance($item->publishedAt) : null;
+
+        if ($status !== null) {
+            $feedItem->status = $status;
+        }
 
         if ($filterReason !== null) {
             $feedItem->status = FeedItem::STATUS_FILTERED;

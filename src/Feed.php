@@ -30,6 +30,8 @@ use Illuminate\Support\Arr;
  * @property bool $is_enabled
  * @property bool $full_content
  * @property bool $use_item_date
+ * @property bool $future_items_only
+ * @property int $initial_items
  * @property int|null $interval_minutes
  * @property string|null $etag
  * @property string|null $last_modified
@@ -54,6 +56,8 @@ class Feed extends AbstractModel
         'is_enabled' => 'boolean',
         'full_content' => 'boolean',
         'use_item_date' => 'boolean',
+        'future_items_only' => 'boolean',
+        'initial_items' => 'integer',
         'interval_minutes' => 'integer',
         'last_fetched_at' => 'datetime',
         'next_fetch_at' => 'datetime',
