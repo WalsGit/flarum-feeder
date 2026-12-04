@@ -10,6 +10,7 @@ export default class Feed extends Model {
     tagIds(): number[] | null;
     publisher(): string;
     isEnabled(): boolean;
+    useItemDate(): boolean;
     fullContent(): boolean;
     intervalMinutes(): number | null;
     settings(): Record<string, Record<string, unknown>>;
