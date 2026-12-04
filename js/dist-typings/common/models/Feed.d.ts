@@ -23,6 +23,7 @@ export default class Feed extends Model {
     itemCount(): number;
     failedItemCount(): number;
     publishedItemCount(): number;
+    discussionCount(): number;
     latestItems(): false | (FeedItem | undefined)[];
     user(): false | User;
 }
