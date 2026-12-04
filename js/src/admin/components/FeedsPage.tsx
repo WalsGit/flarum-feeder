@@ -3,9 +3,12 @@ import ExtensionPage from 'flarum/admin/components/ExtensionPage';
 import Button from 'flarum/common/components/Button';
 import Form from 'flarum/common/components/Form';
 import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
+import Switch from 'flarum/common/components/Switch';
+import isExtensionEnabled from 'flarum/admin/utils/isExtensionEnabled';
 import extractText from 'flarum/common/utils/extractText';
 import humanTime from 'flarum/common/utils/humanTime';
 import type Mithril from 'mithril';
+import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
 import type Feed from '../../common/models/Feed';
 import EditFeedPage from './EditFeedPage';
 import FeedItemsPage from './FeedItemsPage';
@@ -24,6 +27,8 @@ export default class FeedsPage extends ExtensionPage {
   loadedView = '';
   /** IDs of the feeds being fetched now. */
   fetching = new Set<string>();
+  /** IDs of the feeds being enabled or disabled now. */
+  toggling = new Set<string>();
 
   oninit(vnode: Mithril.Vnode<any, this>) {
     super.oninit(vnode);
@@ -33,13 +38,20 @@ export default class FeedsPage extends ExtensionPage {
   loadFeeds() {
     this.loadingFeeds = true;
 
-    app.store
-      .find<Feed[]>('walsgit-feeder-feeds', { include: 'user' })
+    Promise.all([
+      app.store.find<Feed[]>('walsgit-feeder-feeds', { include: 'user' }),
+      // The tags column needs the tags (with their parent, to sort them like the forum does).
+      this.tagsEnabled() ? (app as any).tagList?.load(['parent']) : null,
+    ])
       .catch(() => {})
       .then(() => {
         this.loadingFeeds = false;
         m.redraw();
       });
+  }
+
+  tagsEnabled(): boolean {
+    return isExtensionEnabled('flarum-tags');
   }
 
   go(tab: Tab, feed?: Feed) {
@@ -150,6 +162,7 @@ export default class FeedsPage extends ExtensionPage {
         <thead>
           <tr>
             <th>{t('feed_column')}</th>
+            {this.tagsEnabled() && <th>{t('tags_column')}</th>}
             <th>{t('status_column')}</th>
             <th>{t('items_column')}</th>
             <th />
@@ -175,10 +188,12 @@ export default class FeedsPage extends ExtensionPage {
             </div>
           </div>
         </td>
+        {this.tagsEnabled() && <td>{this.tags(feed)}</td>}
         <td>
-          <div>
+          {/* The switch's label is the feed's state. */}
+          <Switch state={!!feed.isEnabled()} loading={this.toggling.has(feed.id()!)} onchange={(enabled: boolean) => this.toggleFeed(feed, enabled)}>
             {!feed.isEnabled() ? t('disabled') : error ? <span className="wfd-error">{t('error', { count: feed.errorCount() })}</span> : t('ok')}
-          </div>
+          </Switch>
           <div className="helpText">{lastFetched ? t('last_fetched', { time: humanTime(lastFetched) }) : t('never_fetched')}</div>
           {error && <div className="helpText wfd-error">{error}</div>}
         </td>
@@ -237,6 +252,30 @@ export default class FeedsPage extends ExtensionPage {
         </td>
       </tr>
     );
+  }
+
+  /**
+   * The feed's tags, sorted and colored like on the forum; a dash when it has none.
+   */
+  tags(feed: Feed): Mithril.Children {
+    const tags = (feed.tagIds() || []).map((id) => app.store.getById('tags', String(id))).filter(Boolean);
+
+    return tags.length ? tagsLabel(tags) : '–';
+  }
+
+  /**
+   * Enables or disables the feed. Enabling it again resets its errors (see the API).
+   */
+  toggleFeed(feed: Feed, enabled: boolean) {
+    this.toggling.add(feed.id()!);
+
+    feed
+      .save({ isEnabled: enabled })
+      .catch(() => {})
+      .finally(() => {
+        this.toggling.delete(feed.id()!);
+        m.redraw();
+      });
   }
 
   /**

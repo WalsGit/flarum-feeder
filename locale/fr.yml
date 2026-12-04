@@ -13,6 +13,7 @@ walsgit-feeder:
       items_column: Articles
       ok: OK
       disabled: Désactivé
+      tags_column: Tags
       error: "{count, plural, one {# erreur d'affilée} other {# erreurs d'affilée}}"
       failed_items: "{count} en échec"
       items_link: "{count, plural, one {# article} other {# articles}}"
@@ -36,8 +37,10 @@ walsgit-feeder:
       title_label: Nom
       title_help: Affiché seulement dans cette liste. Laissez vide pour afficher l'URL.
       author_label: Auteur
-      author_help: Pseudo du membre qui publie les discussions. Ses permissions s'appliquent (tags, approbation…).
-      author_not_found: "Aucun membre nommé « {username} »."
+      author_help: Le membre qui publie les discussions. Ses permissions s'appliquent (tags, approbation…).
+      author_button: Choisir un membre
+      author_none: Aucun membre choisi
+      author_required: Choisissez le membre qui publie les discussions.
       tags_label: Tags
       tags_help: Tags donnés à chaque discussion. L'auteur doit avoir le droit d'y lancer des discussions.
       no_tags_warning: Votre forum exige un tag principal sur chaque discussion (réglages des tags). Sans tag, les articles de ce flux échoueront.

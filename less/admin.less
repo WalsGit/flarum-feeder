@@ -78,7 +78,7 @@
   color: var(--error-color);
 }
 
-.wfd-disabled {
+.wfd-disabled .wfd-feed-name {
   opacity: 0.6;
 }
 
@@ -109,4 +109,14 @@
 
 .wfd-add {
   margin-bottom: 15px;
+}
+
+.wfd-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .Avatar {
+    .Avatar--size(32px);
+  }
 }
