@@ -42,6 +42,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   intervalMinutes!: Stream<string>;
   fullContent!: Stream<boolean>;
   useItemDate!: Stream<boolean>;
+  futureItemsOnly!: Stream<boolean>;
+  initialItems!: Stream<string>;
   isEnabled!: Stream<boolean>;
 
   saving = false;
@@ -65,6 +67,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
     this.fullContent = Stream(!!this.feed.fullContent());
     this.useItemDate = Stream(!!this.feed.useItemDate());
+    this.futureItemsOnly = Stream(this.feed.exists ? !!this.feed.futureItemsOnly() : true);
+    this.initialItems = Stream(String(this.feed.exists ? this.feed.initialItems() : 5));
     this.isEnabled = Stream(this.feed.exists ? !!this.feed.isEnabled() : true);
   }
 
@@ -177,6 +181,26 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       50
     );
 
+    // Only used by the first run: hidden once the feed has items.
+    if (!this.feed.exists || !this.feed.itemCount()) {
+      items.add(
+        'futureItemsOnly',
+        <div className="Form-group">
+          <Switch state={this.futureItemsOnly()} onchange={this.futureItemsOnly}>
+            {t('future_items_only_label')}
+          </Switch>
+          <div className="helpText">{t('future_items_only_help')}</div>
+          {!this.futureItemsOnly() && (
+            <div className="Form-group">
+              <label>{t('initial_items_label')}</label>
+              <input className="FormControl" type="number" min={0} max={100} bidi={this.initialItems} />
+            </div>
+          )}
+        </div>,
+        45
+      );
+    }
+
     items.add(
       'fullContent',
       <div className="Form-group">
@@ -282,6 +306,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       intervalMinutes: this.intervalMinutes() ? parseInt(this.intervalMinutes(), 10) : null,
       fullContent: this.fullContent(),
       useItemDate: this.useItemDate(),
+      futureItemsOnly: this.futureItemsOnly(),
+      initialItems: parseInt(this.initialItems(), 10) || 0,
       isEnabled: this.isEnabled(),
     };
 

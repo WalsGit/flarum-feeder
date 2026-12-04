@@ -24,6 +24,12 @@ export default class Feed extends Model {
   useItemDate() {
     return Model.attribute<boolean>('useItemDate').call(this);
   }
+  futureItemsOnly() {
+    return Model.attribute<boolean>('futureItemsOnly').call(this);
+  }
+  initialItems() {
+    return Model.attribute<number>('initialItems').call(this);
+  }
   fullContent() {
     return Model.attribute<boolean>('fullContent').call(this);
   }
@@ -50,6 +56,9 @@ export default class Feed extends Model {
   }
   failedItemCount() {
     return Model.attribute<number>('failedItemCount').call(this);
+  }
+  publishedItemCount() {
+    return Model.attribute<number>('publishedItemCount').call(this);
   }
   latestItems() {
     return Model.hasMany<FeedItem>('latestItems').call(this);

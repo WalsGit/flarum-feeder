@@ -43,6 +43,7 @@ class FeedItem extends AbstractModel
     public const STATUS_PUBLISHED = 'published';
     public const STATUS_FILTERED = 'filtered';
     public const STATUS_FAILED = 'failed';
+    public const STATUS_SKIPPED = 'skipped';
 
     public const UPDATED_AT = null;
 

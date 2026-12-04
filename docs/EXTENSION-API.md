@@ -19,6 +19,7 @@ For each feed run:
 ```
 fetch (conditional GET) → parse → normalize to FeedItemData
   → skip known guid_hash
+  → first run only: store the items already in the feed as skipped (no events)
   → FeedItemFetched
   → FeedItemFiltering          (cancellable)
   → store feed item (status pending, or filtered if cancelled)
@@ -28,6 +29,8 @@ fetch (conditional GET) → parse → normalize to FeedItemData
   → store result (status published, or failed)
   → ItemPublished
 ```
+
+A feed's first run is the one with no item stored yet. It publishes none of the items already in the feed when `future_items_only` is on (the default), else only the newest `initial_items`; the others are stored with status `skipped` and never reach the events.
 
 Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Keep listeners fast and side-effect free until `ItemPublished`.
 
@@ -82,7 +85,7 @@ Events and publishers receive these Eloquent models. Read them freely; write onl
 
 ### `Feed` (draft)
 
-Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
@@ -91,7 +94,7 @@ Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the au
 
 Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `created_at`.
 
-- `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`.
+- `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`, `STATUS_SKIPPED` (left out at the feed's first run).
 - A unique index on `(feed_id, guid_hash)` guarantees an entry is imported at most once per feed.
 
 ## Events
@@ -215,8 +218,8 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 - `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}`.
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
-- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
-- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `createdAt`.
+- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
+- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `createdAt`.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
 ## Admin feed form (ItemList)
