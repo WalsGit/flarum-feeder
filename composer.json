@@ -46,6 +46,9 @@
         "flarum-extension": {
             "title": "Feeder",
             "category": "feature",
+            "optional-dependencies": [
+                "flarum/tags"
+            ],
             "icon": {
                 "name": "fas fa-rss",
                 "color": "#fff",
