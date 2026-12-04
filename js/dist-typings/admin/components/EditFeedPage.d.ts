@@ -65,8 +65,6 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     onsubmit(e: SubmitEvent): void;
     /** The buttons save explicitly, after the browser checked the required fields. */
     submit(e: MouseEvent, close: boolean): void;
-    /** Flarum's member picker, limited to one member. */
-    chooseAuthor(): void;
     save(close: boolean): void;
     onerror(error: any): void;
 }
