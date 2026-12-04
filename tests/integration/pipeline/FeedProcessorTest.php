@@ -293,4 +293,25 @@ class FeedProcessorTest extends TestCase
         $first = Discussion::query()->where('title', 'First & bold post')->firstOrFail();
         $this->assertEqualsWithDelta(time(), $first->created_at?->getTimestamp(), 60);
     }
+
+    public function test_the_item_image_is_shown_on_top_of_the_discussion(): void
+    {
+        $images = new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/images.xml'));
+        $this->processor([$images])->process($this->feed());
+
+        $inline = Discussion::query()->where('title', 'Image in the description')->firstOrFail();
+        $this->assertStringStartsWith('![Image in the description](https://example.com/uploads/a.webp?w=1&h=2)', (string) $inline->firstPost?->content);
+
+        $none = Discussion::query()->where('title', 'No image')->firstOrFail();
+        $this->assertStringNotContainsString('![', (string) $none->firstPost?->content);
+    }
+
+    public function test_full_content_does_not_repeat_the_image(): void
+    {
+        $images = new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/images.xml'));
+        $this->processor([$images])->process($this->feed(['full_content' => true]));
+
+        $inline = Discussion::query()->where('title', 'Image in the description')->firstOrFail();
+        $this->assertSame(1, substr_count((string) $inline->firstPost?->content, 'https://example.com/uploads/a.webp'));
+    }
 }

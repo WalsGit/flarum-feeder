@@ -49,6 +49,16 @@ class FeedParserTest extends TestCase
         $this->assertNull($third->url, 'Only http(s) links are kept.');
     }
 
+    public function test_item_images_come_from_media_rss_or_the_first_image_of_the_content(): void
+    {
+        [$media, $thumbnail, $inline, $none] = $this->parse('images.xml');
+
+        $this->assertSame('https://example.com/images/media.jpg', $media->imageUrl, 'Media RSS wins over inline images; non-images are skipped.');
+        $this->assertSame('https://example.com/thumb.jpg', $thumbnail->imageUrl);
+        $this->assertSame('https://example.com/uploads/a.webp?w=1&h=2', $inline->imageUrl, 'The first http(s) image of the description.');
+        $this->assertNull($none->imageUrl);
+    }
+
     public function test_rss1_is_supported(): void
     {
         [$item] = $this->parse('rss1.xml', 'https://example.org/rss');
