@@ -49,6 +49,8 @@ walsgit-feeder:
       interval_help: Leave empty to use the default interval set below (minimum 5).
       full_content_label: Import the full content
       full_content_help: Off, each discussion gets an excerpt and a link to the source.
+      use_item_date_label: Date discussions with the item's date
+      use_item_date_help: Off, a discussion is dated when it is created. On, it takes the date given by the feed (when there is none, or it is in the future, the creation date is kept). Backdated discussions appear lower in the "Latest" list.
       full_content_warning: Republishing whole articles may breach the source site's copyright or terms of use. Only enable this for sources you own or that allow it.
       enabled_label: Enabled
       submit_button: Save

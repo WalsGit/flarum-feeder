@@ -269,4 +269,28 @@ class FeedProcessorTest extends TestCase
 
         array_map('unlink', $files);
     }
+
+    public function test_discussions_take_the_item_date_when_the_feed_asks_for_it(): void
+    {
+        $feed = $this->feed(['use_item_date' => true]);
+        $this->processor([$this->rss()])->process($feed);
+
+        $first = Discussion::query()->where('title', 'First & bold post')->firstOrFail();
+        $this->assertSame('2026-11-30 10:00:00', $first->created_at?->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-30 10:00:00', $first->last_posted_at?->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-30 10:00:00', $first->firstPost?->created_at?->utc()->format('Y-m-d H:i:s'));
+
+        // An item without a valid date keeps the time it was published.
+        $undated = FeedItem::query()->where('guid', 'urn:example:2')->firstOrFail();
+        $discussion = Discussion::query()->findOrFail($undated->discussion_id);
+        $this->assertEqualsWithDelta(time(), $discussion->created_at?->getTimestamp(), 60);
+    }
+
+    public function test_discussions_keep_their_real_date_by_default(): void
+    {
+        $this->processor([$this->rss()])->process($this->feed());
+
+        $first = Discussion::query()->where('title', 'First & bold post')->firstOrFail();
+        $this->assertEqualsWithDelta(time(), $first->created_at?->getTimestamp(), 60);
+    }
 }

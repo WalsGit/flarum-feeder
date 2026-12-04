@@ -29,6 +29,7 @@ use Illuminate\Support\Arr;
  * @property string $publisher
  * @property bool $is_enabled
  * @property bool $full_content
+ * @property bool $use_item_date
  * @property int|null $interval_minutes
  * @property string|null $etag
  * @property string|null $last_modified
@@ -52,6 +53,7 @@ class Feed extends AbstractModel
         'tag_ids' => 'array',
         'is_enabled' => 'boolean',
         'full_content' => 'boolean',
+        'use_item_date' => 'boolean',
         'interval_minutes' => 'integer',
         'last_fetched_at' => 'datetime',
         'next_fetch_at' => 'datetime',

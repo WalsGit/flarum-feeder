@@ -21,6 +21,9 @@ export default class Feed extends Model {
   isEnabled() {
     return Model.attribute<boolean>('isEnabled').call(this);
   }
+  useItemDate() {
+    return Model.attribute<boolean>('useItemDate').call(this);
+  }
   fullContent() {
     return Model.attribute<boolean>('fullContent').call(this);
   }

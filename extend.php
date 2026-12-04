@@ -50,6 +50,7 @@ return [
         ->default('publisher', 'discussion')
         ->default('is_enabled', true)
         ->default('full_content', false)
+        ->default('use_item_date', false)
         ->default('error_count', 0),
 
     (new Extend\Model(FeedItem::class))
