@@ -251,6 +251,12 @@ class FeedProcessor
             $body = $this->converter->excerpt($item->summaryHtml ?? $html, $length > 0 ? $length : self::DEFAULT_EXCERPT_LENGTH);
         }
 
+        // The item's image on top, unless the full content already shows it (linked to the source site, not copied).
+        if ($item->imageUrl !== null && ! str_contains($body, $item->imageUrl)) {
+            $image = $this->converter->image($title, $item->imageUrl);
+            $body = $image !== null ? trim($image."\n\n".$body) : $body;
+        }
+
         $link = $this->converter->link($item->title !== '' ? $item->title : (string) $item->url, $item->url);
 
         if ($link !== null) {

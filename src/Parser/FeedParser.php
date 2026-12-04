@@ -13,6 +13,8 @@ namespace Walsgit\Feeder\Parser;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use DOMDocument;
+use DOMElement;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use Laminas\Feed\Reader\Entry\EntryInterface;
@@ -31,6 +33,7 @@ class FeedParser
 {
     public const MAX_TITLE_LENGTH = 255;
     public const MAX_URL_LENGTH = 2048;
+    private const MEDIA_NS = 'http://search.yahoo.com/mrss/';
 
     /**
      * @param string $feedUrl used to resolve relative links
@@ -121,12 +124,7 @@ class FeedParser
         $author = $this->read(fn () => $entry->getAuthor());
         $author = is_array($author) ? $this->plainText($author['name'] ?? $author['email'] ?? null) : '';
 
-        $enclosure = $this->read(fn () => $entry->getEnclosure());
-        $imageUrl = null;
-
-        if (is_object($enclosure) && str_starts_with((string) ($enclosure->type ?? ''), 'image/')) {
-            $imageUrl = $this->safeUrl($enclosure->url ?? null, $feedUrl);
-        }
+        $imageUrl = $this->imageUrl($entry, $content, $summary, $feedUrl);
 
         $categories = [];
         $collection = $this->read(fn () => $entry->getCategories());
@@ -160,6 +158,68 @@ class FeedParser
     /**
      * Laminas getters may throw on malformed values (dates...): a broken field is treated as missing.
      */
+    /**
+     * The item's image: an image enclosure, else Media RSS (`media:content` / `media:thumbnail`),
+     * else the first image of the content or summary. Only http(s) URLs.
+     */
+    private function imageUrl(EntryInterface $entry, ?string $content, ?string $summary, string $feedUrl): ?string
+    {
+        $enclosure = $this->read(fn () => $entry->getEnclosure());
+
+        if (is_object($enclosure) && str_starts_with((string) ($enclosure->type ?? ''), 'image/')) {
+            if ($url = $this->safeUrl($enclosure->url ?? null, $feedUrl)) {
+                return $url;
+            }
+        }
+
+        $element = method_exists($entry, 'getElement') ? $this->read(fn () => $entry->getElement()) : null;
+
+        if ($element instanceof DOMElement) {
+            foreach (['content', 'thumbnail'] as $name) {
+                foreach ($element->getElementsByTagNameNS(self::MEDIA_NS, $name) as $media) {
+                    $type = $media->getAttribute('type');
+                    $isImage = $name === 'thumbnail' || $media->getAttribute('medium') === 'image' || str_starts_with($type, 'image/');
+
+                    if ($isImage && ($url = $this->safeUrl($media->getAttribute('url'), $feedUrl))) {
+                        return $url;
+                    }
+                }
+            }
+        }
+
+        foreach ([$content, $summary] as $html) {
+            foreach ($html !== null ? $this->imageSources($html) : [] as $src) {
+                if ($url = $this->safeUrl($src, $feedUrl)) {
+                    return $url;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function imageSources(string $html): array
+    {
+        if (stripos($html, '<img') === false) {
+            return [];
+        }
+
+        $doc = new DOMDocument();
+        // No LIBXML_NOENT: entities are never expanded. The XML declaration makes libxml read UTF-8.
+        @$doc->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+
+        $sources = [];
+
+        foreach ($doc->getElementsByTagName('img') as $img) {
+            $sources[] = $img->getAttribute('src');
+        }
+
+        return $sources;
+    }
+
     private function read(callable $getter): mixed
     {
         try {

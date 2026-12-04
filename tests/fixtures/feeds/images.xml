@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Images</title>
+    <link>https://example.com/</link>
+    <description>Where item images come from</description>
+    <item>
+      <title>Media content</title>
+      <link>https://example.com/media-content</link>
+      <guid>urn:img:1</guid>
+      <media:content url="https://example.com/video.mp4" type="video/mp4" />
+      <media:content url="/images/media.jpg" medium="image" />
+      <description>&lt;p&gt;&lt;img src="https://example.com/inline.jpg"&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Media thumbnail</title>
+      <link>https://example.com/media-thumbnail</link>
+      <guid>urn:img:2</guid>
+      <media:group><media:thumbnail url="https://example.com/thumb.jpg" /></media:group>
+    </item>
+    <item>
+      <title>Image in the description</title>
+      <link>https://example.com/inline</link>
+      <guid>urn:img:3</guid>
+      <description>Some text.&lt;p&gt;&lt;img src=&quot;javascript:alert(1)&quot;&gt;&lt;img src=&quot;https://example.com/uploads/a.webp?w=1&amp;amp;h=2&quot; alt /&gt;&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>No image</title>
+      <link>https://example.com/none</link>
+      <guid>urn:img:4</guid>
+      <description>Only text.</description>
+    </item>
+  </channel>
+</rss>

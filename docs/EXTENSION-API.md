@@ -46,7 +46,7 @@ Normalized feed entry, independent of the parsing library.
 | `author` | `?string` | Plain text. |
 | `contentHtml` | `?string` | Raw HTML from the feed. **Untrusted**: never output it as is. |
 | `summaryHtml` | `?string` | Raw summary/description HTML. Untrusted. |
-| `imageUrl` | `?string` | Enclosure or media thumbnail, if any. |
+| `imageUrl` | `?string` | An image enclosure, else Media RSS (`media:content` image, `media:thumbnail`), else the first image of the content or summary. Absolute http/https URL, or `null`. |
 | `categories` | `string[]` | Feed categories. |
 | `publishedAt` | `?DateTimeImmutable` | |
 | `updatedAt` | `?DateTimeImmutable` | |
@@ -54,7 +54,7 @@ Normalized feed entry, independent of the parsing library.
 
 ### `Data\PublishPayload` (mutable, draft)
 
-What a publisher will publish. Built by the free extension from the feed and the item (an excerpt of the summary, or the full content when the feed's `full_content` is on, followed by a link to the source), then passed to `BeforePublish`.
+What a publisher will publish. Built by the free extension from the feed and the item (the item's image on top, linked from the source site and skipped when the full content already shows it; then an excerpt of the summary, or the full content when the feed's `full_content` is on; then a link to the source), then passed to `BeforePublish`.
 
 | Property | Type | Notes |
 |---|---|---|
@@ -74,7 +74,7 @@ Use it whenever you turn feed HTML into post content. Dangerous elements (`scrip
 - `toMarkdown(string $html, ?string $baseUrl = null): string`: sanitized Markdown, capped at 50,000 characters.
 - `toPlainText(string $html): string`: one line of plain text.
 - `excerpt(string $html, int $length): string`: plain text cut at a word boundary, escaped for Markdown.
-- `escapeMarkdown(string $text): string`, `link(string $text, ?string $url): ?string` (null unless http/https).
+- `escapeMarkdown(string $text): string`, `link(string $text, ?string $url): ?string` and `image(string $alt, ?string $url): ?string` (null unless http/https).
 
 ## Models
 

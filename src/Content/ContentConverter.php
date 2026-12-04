@@ -152,6 +152,16 @@ class ContentConverter
     /**
      * A Markdown link to $url, or null if the URL is not http(s).
      */
+    /**
+     * A Markdown image (null unless the URL is http/https).
+     */
+    public function image(string $alt, ?string $url): ?string
+    {
+        $link = $this->link($alt, $url);
+
+        return $link !== null ? '!'.$link : null;
+    }
+
     public function link(string $text, ?string $url): ?string
     {
         if ($url === null || ! preg_match('#^https?://#i', $url)) {
