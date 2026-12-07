@@ -5,7 +5,8 @@ walsgit-feeder:
     feeds:
       feeds_tab: Feeds
       settings_tab: Settings
-      cron_help: "Feeds are fetched every 5 minutes by Flarum's scheduler: the server needs the cron job <code>* * * * * php flarum schedule:run</code>."
+      cron_help: "Feeds are fetched every 5 minutes by Flarum's scheduler: make sure to set up the cron job as described in the <a>Flarum docs</a>."
+      scheduler_inactive: "Flarum's scheduler has not run in the last 5 minutes, so feeds are not fetched automatically. Make sure to set up the cron job as described in the <a>Flarum docs</a>."
       add_button: Add a feed
       empty: No feed yet.
       feed_column: Feed

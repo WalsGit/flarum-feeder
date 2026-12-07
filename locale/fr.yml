@@ -5,7 +5,8 @@ walsgit-feeder:
     feeds:
       feeds_tab: Flux
       settings_tab: Réglages
-      cron_help: "Les flux sont récupérés toutes les 5 minutes par le planificateur de Flarum : le serveur doit avoir la tâche cron <code>* * * * * php flarum schedule:run</code>."
+      cron_help: "Les flux sont récupérés toutes les 5 minutes par le planificateur de Flarum : assurez-vous d'avoir mis en place la tâche cron comme indiqué dans la <a>documentation de Flarum</a>."
+      scheduler_inactive: "Le planificateur de Flarum n'a pas tourné depuis 5 minutes : les flux ne sont pas récupérés automatiquement. Assurez-vous d'avoir mis en place la tâche cron comme indiqué dans la <a>documentation de Flarum</a>."
       add_button: Ajouter un flux
       empty: Aucun flux pour le moment.
       feed_column: Flux
