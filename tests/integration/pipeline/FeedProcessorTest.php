@@ -443,4 +443,28 @@ class FeedProcessorTest extends TestCase
         $discussion = Discussion::query()->findOrFail($first->refresh()->discussion_id);
         $this->assertSame('2026-11-30 10:00:00', $discussion->created_at?->utc()->format('Y-m-d H:i:s'));
     }
+
+    public function test_pending_items_are_filtered_again_when_published(): void
+    {
+        // The filter only refuses the item at publication time, as if its content had changed meanwhile.
+        $refuse = false;
+        $this->extend((new Extend\Event())->listen(FeedItemFiltering::class, function (FeedItemFiltering $event) use (&$refuse) {
+            if ($refuse && $event->item->guid === 'urn:example:2') {
+                $event->cancel('Changed meanwhile');
+            }
+        }));
+
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->assertSame(3, $this->processor([$this->rss()])->process($feed)->pending);
+
+        $refuse = true;
+        $result = $this->processor([$this->rss()])->publishPending($feed);
+
+        $this->assertSame(2, $result->published);
+        $this->assertSame(1, $result->filtered);
+        $item = FeedItem::query()->where('guid', 'urn:example:2')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_FILTERED, $item->status);
+        $this->assertSame('Changed meanwhile', $item->error);
+        $this->assertNull($item->discussion_id);
+    }
 }

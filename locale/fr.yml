@@ -104,8 +104,10 @@ walsgit-feeder:
       done_one: L'article a été publié.
       failed_one: L'article n'a pas pu être publié. Voyez son erreur dans la liste.
       gone_one: L'article n'est plus dans le flux, il n'a donc pas pu être publié.
+      filtered_one: "L'article a été filtré à la relecture : {reason}"
       done_all: "{published} publié(s), {failed} en échec."
       gone_all: "{count, plural, one {# article n'est} other {# articles ne sont}} plus dans le flux : vous pouvez les ignorer."
+      filtered_all: "{count, plural, one {# article a été filtré} other {# articles ont été filtrés}} à la relecture."
 
     skip_items:
       title: Ignorer

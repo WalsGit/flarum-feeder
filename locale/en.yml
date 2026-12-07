@@ -104,8 +104,10 @@ walsgit-feeder:
       done_one: The item was published.
       failed_one: The item could not be published. See its error in the list.
       gone_one: The item is no longer in the feed, so it could not be published.
+      filtered_one: "The item was filtered out when read again: {reason}"
       done_all: "{published} published, {failed} failed."
       gone_all: "{count, plural, one {# item is} other {# items are}} no longer in the feed: you can skip them."
+      filtered_all: "{count, plural, one {# item was} other {# items were}} filtered out when read again."
 
     skip_items:
       title: Skip

@@ -60,7 +60,7 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
     e.preventDefault();
 
     const { feed, item } = this.attrs;
-    const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount() };
+    const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount(), pending: feed.pendingItemCount() };
     const params = new URLSearchParams();
     if (item) params.set('itemId', item.id()!);
     if (this.useItemDate) params.set('useItemDate', '1');
@@ -76,16 +76,27 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
         if (item) {
           // An item not found in the feed keeps its status.
           const status = item.status();
-          const message = status === 'published' ? t('done_one') : status === 'failed' ? t('failed_one') : t('gone_one');
+          const message =
+            status === 'published'
+              ? t('done_one')
+              : status === 'failed'
+              ? t('failed_one')
+              : status === 'filtered'
+              ? t('filtered_one', { reason: item.error() })
+              : t('gone_one');
           app.alerts.show({ type: status === 'published' ? 'success' : 'error' }, message);
 
           return;
         }
 
+        const published = feed.publishedItemCount() - before.published;
         const failed = feed.failedItemCount() - before.failed;
         const gone = feed.pendingItemCount();
+        // Refused by a filter at publication: no longer pending, neither published nor failed.
+        const filtered = before.pending - gone - published - failed;
         app.alerts.show({ type: failed || gone ? 'error' : 'success' }, [
-          t('done_all', { published: feed.publishedItemCount() - before.published, failed }),
+          t('done_all', { published, failed }),
+          filtered > 0 ? [' ', t('filtered_all', { count: filtered })] : null,
           gone > 0 ? [' ', t('gone_all', { count: gone })] : null,
         ]);
       })
