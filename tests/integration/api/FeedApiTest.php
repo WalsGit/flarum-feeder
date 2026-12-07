@@ -216,6 +216,30 @@ class FeedApiTest extends TestCase
         $this->assertSame(0, Discussion::query()->count());
     }
 
+    public function test_pending_items_can_be_skipped_or_published(): void
+    {
+        $this->app();
+        $rss = fn () => new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml'));
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler([$rss(), $rss()]))]);
+        $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher($client));
+        Feed::query()->whereKey(1)->update(['auto_publish' => false]);
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 1]));
+        $this->assertSame(3, json_decode((string) $response->getBody(), true)['data']['attributes']['pendingItemCount']);
+        $this->assertSame(0, Discussion::query()->count());
+
+        $skip = fn (int $id) => $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/skip-pending', ['authenticatedAs' => 1])->withQueryParams(['itemId' => (string) $id]));
+        $first = (int) FeedItem::query()->where('guid', 'urn:example:1')->value('id');
+        $this->assertSame(200, $skip($first)->getStatusCode());
+        $this->assertSame(422, $skip($first)->getStatusCode(), 'A skipped item is no longer pending.');
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/publish-pending', ['authenticatedAs' => 1]));
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(0, json_decode((string) $response->getBody(), true)['data']['attributes']['pendingItemCount']);
+        $this->assertSame(2, Discussion::query()->count());
+        $this->assertSame(FeedItem::STATUS_SKIPPED, FeedItem::query()->find($first)?->status);
+    }
+
     public function test_fetch_now_runs_the_feed(): void
     {
         $this->app();

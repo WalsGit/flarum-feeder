@@ -21,6 +21,8 @@ walsgit-feeder:
       never_fetched: Never fetched
       fetch_button: Fetch now
       fetch_done: "Feed fetched: {published} published, {failed} failed."
+      fetch_done_manual: "Feed fetched: {pending} new items to publish, {failed} failed."
+      pending_items: "{count} pending publication"
       retry_button: Retry the failed items
       fetch_failed: "The feed could not be fetched: {error}"
       edit_button: Edit
@@ -47,6 +49,8 @@ walsgit-feeder:
       future_items_only_label: Publish future items only
       future_items_only_help: Used by the first fetch only. On, the items already in the feed are not published. Off, the newest ones are, up to the number below.
       initial_items_label: Number of current items to publish
+      auto_publish_label: Publish new items automatically
+      auto_publish_help: "Off, new items wait in the feed's item list, where you publish or skip them. At the first fetch, all the items read are kept there, old ones included."
       full_content_label: Import the full content
       full_content_help: Off, each discussion gets an excerpt and a link to the source.
       use_item_date_label: Date discussions with the item's date
@@ -66,12 +70,16 @@ walsgit-feeder:
       retry_still_failed: The item failed again. See its error in the list.
       retry_gone: The item is no longer in the feed, so it could not be imported again.
       retry_failed: "The feed could not be fetched: {error}"
+      publish_button: Publish
+      publish_all_button: "Publish all ({count} pending)"
+      skip_button: Skip
       empty: No item imported yet.
       item_column: Item
       status_column: Status
       published_column: Published
       fetched_column: Fetched
       discussion_column: Discussion
+      actions_column: Actions
       discussion_link: "Created {time}"
       status_published: Published
       status_filtered: Filtered
@@ -82,6 +90,20 @@ walsgit-feeder:
 
     publishers:
       discussion: One discussion per item
+
+    publish_items:
+      title: Publish
+      confirm_one: "Publish \"{title}\"?"
+      confirm_all: "Publish the {count, plural, one {pending item} other {# pending items}}?"
+      date_now: Date the discussion now
+      date_item: Use the item's date
+      date_help: Without a date, or with a date in the future, the item is dated now. Backdated discussions appear lower in the "Latest" list.
+      submit_button: Publish
+      done_one: The item was published.
+      failed_one: The item could not be published. See its error in the list.
+      gone_one: The item is no longer in the feed, so it could not be published.
+      done_all: "{published} published, {failed} failed."
+      gone_all: "{count, plural, one {# item is} other {# items are}} no longer in the feed: you can skip them."
 
     delete_feed:
       title: Delete the feed
@@ -99,6 +121,8 @@ walsgit-feeder:
       excerpt_length_help: Length of the excerpt imported when a feed does not import the full content.
       default_interval_label: Default fetch interval (minutes)
       default_interval_help: Used by feeds without their own interval. Minimum 5.
+      first_run_max_items_label: Items read at a feed's first fetch
+      first_run_max_items_help: Only the newest items of a new feed are read; older ones are ignored for good.
       max_items_label: Items per feed and per run
       max_items_help: New items beyond this limit are published at the next run, 5 minutes later.
       backoff_max_hours_label: Maximum delay after errors (hours)

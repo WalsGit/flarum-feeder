@@ -19,6 +19,10 @@ final class FeedRunResult
     public int $published = 0;
     public int $filtered = 0;
     public int $failed = 0;
+    /** New items waiting for an admin (manual publishing). */
+    public int $pending = 0;
+    /** Pending items no longer in the feed (manual publishing). */
+    public int $gone = 0;
     /** New items left for the next run (per-run limit). */
     public int $remaining = 0;
     public bool $notModified = false;

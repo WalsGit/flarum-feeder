@@ -32,6 +32,13 @@ export default [
       label: t('default_interval_label'),
       help: t('default_interval_help'),
     }))
+    .setting(() => ({
+      setting: 'walsgit-feeder.first_run_max_items',
+      type: 'number',
+      min: 1,
+      label: t('first_run_max_items_label'),
+      help: t('first_run_max_items_help'),
+    }))
     .setting(() => ({ setting: 'walsgit-feeder.max_items_per_run', type: 'number', min: 1, label: t('max_items_label'), help: t('max_items_help') }))
     .setting(() => ({
       setting: 'walsgit-feeder.backoff_max_hours',
