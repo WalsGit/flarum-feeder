@@ -126,19 +126,20 @@ class FeedResource extends AbstractDatabaseResource
                         }
                     });
                 }),
-            // Manual publishing: one pending item will never be published (`?itemId=ID`).
+            // Manual publishing: the pending items (or only `?itemId=ID`) will not be published (unless one by one later).
             Endpoint\Endpoint::make('skipPending')
                 ->route('POST', '/{id}/skip-pending')
                 ->admin()
                 ->action(function (FlarumContext $context) {
                     /** @var Feed $feed */
                     $feed = $context->model;
+                    $itemId = $context->queryParam('itemId');
                     $skipped = $feed->items()
                         ->where('status', FeedItem::STATUS_PENDING)
-                        ->whereKey((int) $context->queryParam('itemId'))
+                        ->when($itemId !== null, fn ($query) => $query->whereKey((int) $itemId))
                         ->update(['status' => FeedItem::STATUS_SKIPPED]);
 
-                    if ($skipped === 0) {
+                    if ($skipped === 0 && $itemId !== null) {
                         throw new ValidationException(['item' => 'This item is not a pending item of this feed.']);
                     }
 
