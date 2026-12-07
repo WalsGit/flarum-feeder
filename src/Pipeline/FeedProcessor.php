@@ -235,7 +235,8 @@ class FeedProcessor
 
     /**
      * Manual publishing: reads the feed again and publishes its pending items, or only $itemId
-     * (pending or skipped). Items no longer in the feed keep their status and are counted as `gone`.
+     * (pending or skipped), after filtering them again. Items no longer in the feed keep their status
+     * and are counted as `gone`.
      *
      * @param bool $useItemDate date the discussions with the item's date instead of now
      */
@@ -272,7 +273,7 @@ class FeedProcessor
         foreach ($this->oldestFirst($items) as $item) {
             $feedItem = $pending->pull($item->guidHash);
 
-            if ($feedItem !== null) {
+            if ($feedItem !== null && $this->passesFilters($feed, $feedItem, $item, $result)) {
                 $this->publish($feed, $feedItem, $item, $actor, $result, $useItemDate);
             }
         }
@@ -280,6 +281,31 @@ class FeedProcessor
         $result->gone = $pending->count();
 
         return $result;
+    }
+
+    /**
+     * Manual publishing: the item may have changed since it was fetched, so it is filtered again
+     * with its current content. A cancelled item is stored as filtered (with the reason).
+     */
+    private function passesFilters(Feed $feed, FeedItem $feedItem, FeedItemData $item, FeedRunResult $result): bool
+    {
+        try {
+            $filtering = new FeedItemFiltering($feed, $item);
+            $this->events->dispatch($filtering);
+
+            if (! $filtering->isCancelled()) {
+                return true;
+            }
+
+            $feedItem->status = FeedItem::STATUS_FILTERED;
+            $feedItem->error = mb_substr((string) $filtering->getReason(), 0, 2000);
+            $feedItem->save();
+            $result->filtered++;
+        } catch (Throwable $e) {
+            $this->fail($feed, $item, $feedItem, $e, $result);
+        }
+
+        return false;
     }
 
     /**
