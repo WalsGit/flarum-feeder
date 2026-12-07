@@ -3,7 +3,7 @@
     "private": true,
     "version": "0.0.0",
     "devDependencies": {
-        "@babel/core": "^7.29.13",
+        "@babel/core": "^7.29.17",
         "@flarum/jest-config": "^2.1.1",
         "@flarum/prettier-config": "^1.0.0",
         "flarum-tsconfig": "^2.0.0",
