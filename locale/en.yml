@@ -1,29 +1,27 @@
 walsgit-feeder:
   admin:
-    description: Import RSS and Atom feeds as discussions.
-
     feeds:
       feeds_tab: Feeds
       settings_tab: Settings
-      cron_help: "Feeds are fetched every 5 minutes by Flarum's scheduler: make sure to set up the cron job as described in the <a>Flarum docs</a>."
-      scheduler_inactive: "Flarum's scheduler has not run in the last 5 minutes, so feeds are not fetched automatically. Make sure to set up the cron job as described in the <a>Flarum docs</a>."
+      cron_help: "Feeder checks every 5 minutes using Flarum's scheduler if there are feeds to update: make sure to set up the cron job as described in the <a>Flarum docs</a>."
+      scheduler_inactive: "Flarum's scheduler is inactive, so feeds are no longer checked or fetched. Make sure to set up the cron job as described in the <a>Flarum docs</a> to activate the scheduler."
       add_button: Add a feed
-      empty: No feed yet.
-      feed_column: Feed
+      empty: No feeds yet.
+      feed_column: Feeds
       status_column: Status
       items_column: Items
       ok: OK
       disabled: Disabled
       tags_column: Tags
       error: "{count, plural, one {# error in a row} other {# errors in a row}}"
-      failed_items: "{count} failed"
+      failed_items: "{count, plural, one {# failed} other {# failed}}"
       items_link: "{count, plural, one {# item} other {# items}}"
       last_fetched: "Last fetched {time}"
       never_fetched: Never fetched
       fetch_button: Fetch now
-      fetch_done: "Feed fetched: {published} published, {failed} failed."
-      fetch_done_manual: "Feed fetched: {pending} new items to publish, {failed} failed."
-      pending_items: "{count} pending publication"
+      fetch_done: "Feed fetched: {published, plural, one {# published} other {# published}}, {failed, plural, one {# failed} other {# failed}}."
+      fetch_done_manual: "Feed fetched: {pending, plural, one {# new item} other {# new items}} to publish, {failed, plural, one {# failed} other {# failed}}."
+      pending_items: "{count, plural, one {# pending publication} other {# pending publication}}"
       retry_button: Retry the failed items
       fetch_failed: "The feed could not be fetched: {error}"
       edit_button: Edit
@@ -37,26 +35,26 @@ walsgit-feeder:
       edit_title: Edit the feed
       url_label: Feed URL (RSS or Atom)
       title_label: Name
-      title_help: Only shown in this list. Leave empty to show the URL.
+      title_help: Only shown in the feeds list. Leave empty to use the URL as the feed's name.
       author_label: Author
-      author_help: The member who posts the discussions. Their permissions apply (tags, approval…). Without one, the default author set in the settings posts.
+      author_help: Choose the member that will be used as creator of the discussions published from this feed. Their permissions apply (tags, approval…). Without one, the default author set in the main settings of Feeder will be used.
       author_use_default: Use the default author
       tags_label: Tags
-      tags_help: Tags given to each discussion. The author must be allowed to start discussions in them.
-      no_tags_warning: Your forum requires a primary tag on each discussion (Tags settings). Without one, the items of this feed will fail.
+      tags_help: Choose the tags in which discussions from this feed will be published. The selected author must be allowed to start discussions in them.
+      no_tags_warning: Note that your forum requires a primary tag on each discussion (See Tags extension settings). Without one, the items of this feed will fail to publish.
       publisher_label: Publish as
       interval_label: Fetch interval (minutes)
-      interval_help: Leave empty to use the default interval set below (minimum 5).
+      interval_help: Leave empty to use the default interval (minimum 5).
       future_items_only_label: Publish future items only
-      future_items_only_help: Used by the first fetch only. On, the items already in the feed are not published. Off, the newest ones are, up to the number below.
+      future_items_only_help: Used by the first fetch only. When activated, the items already in the feed are not published. If deactivated, the newest items will be published, up to the number below (field only shown when deactivated).
       initial_items_label: Number of current items to publish
       auto_publish_label: Publish new items automatically
-      auto_publish_help: "Off, new items wait in the feed's item list, where you publish or skip them. At the first fetch, all the items read are kept there, old ones included."
+      auto_publish_help: "When deactivated, new items wait in the feed's item list, where you can manually publish or skip them."
       full_content_label: Import the full content
-      full_content_help: Off, each discussion gets an excerpt and a link to the source.
-      use_item_date_label: Date discussions with the item's date
-      use_item_date_help: Off, a discussion is dated when it is created. On, it takes the date given by the feed (when there is none, or it is in the future, the creation date is kept). Backdated discussions appear lower in the "Latest" list.
-      full_content_warning: Republishing whole articles may breach the source site's copyright or terms of use. Only enable this for sources you own or that allow it.
+      full_content_help: Will import and include the full content of an item in its published discussion's first post. Deactivate it to only import and include an excerpt and a link to the source.
+      use_item_date_label: Use the original item's date as its discussion date
+      use_item_date_help: When activated, each discussion will take the date given by the feed (when there is none, or it is in the future, the creation date will be used). When deactivated, the discussion's creation date will be used.
+      full_content_warning: "Beware: republishing whole articles may breach the source site's copyright or terms of use. Only enable this for sources you own or that allow it."
       enabled_label: Enabled
       submit_button: Save
       submit_close_button: Save & close
@@ -66,16 +64,16 @@ walsgit-feeder:
 
     items:
       title: "Items of {feed}"
-      help: The last 50 items imported from this feed.
+      help: List of the last 50 items imported from this feed.
       retry_button: Retry
       retry_done: The item was imported.
       retry_still_failed: The item failed again. See its error in the list.
       retry_gone: The item is no longer in the feed, so it could not be imported again.
       retry_failed: "The feed could not be fetched: {error}"
       publish_button: Publish
-      publish_all_button: "Publish all ({count} pending)"
+      publish_all_button: "Publish all ({count, plural, one {# pending} other {# pending}})"
       skip_button: Skip
-      skip_all_button: "Skip all ({count} pending)"
+      skip_all_button: "Skip all ({count, plural, one {# pending} other {# pending}})"
       empty: No item imported yet.
       item_column: Item
       status_column: Status
@@ -98,16 +96,16 @@ walsgit-feeder:
       title: Publish
       confirm_one: "Publish \"{title}\"?"
       confirm_all: "Publish the {count, plural, one {pending item} other {# pending items}}?"
-      date_now: Date the discussion now
-      date_item: Use the item's date
-      date_help: Without a date, or with a date in the future, the item is dated now. Backdated discussions appear lower in the "Latest" list.
+      date_now: Use the current date & time
+      date_item: Use the item's original date
+      date_help: Without a date, or with a date in the future, the item will use the current date & time.
       submit_button: Publish
       done_one: The item was published.
       failed_one: The item could not be published. See its error in the list.
       gone_one: The item is no longer in the feed, so it could not be published.
       filtered_one: "The item was filtered out when read again: {reason}"
-      done_all: "{published} published, {failed} failed."
-      gone_all: "{count, plural, one {# item is} other {# items are}} no longer in the feed: you can skip them."
+      done_all: "{published, plural, one {# published} other {# published}}, {failed, plural, one {# failed} other {# failed}}."
+      gone_all: "{count, plural, one {# item is no longer in the feed: you can skip it} other {# items are no longer in the feed: you can skip them}}."
       filtered_all: "{count, plural, one {# item was} other {# items were}} filtered out when read again."
 
     skip_items:
@@ -125,22 +123,22 @@ walsgit-feeder:
       choose_button: Choose a member
     settings:
       default_author_label: Default author
-      default_author_help: Choose the member who publishes the feed items. You can set a different author for each feed in its options.
+      default_author_help: Choose the member who will be used as the default (or fallback) creator of the discussions from the feed items. You can set a different author per feed in their settings.
       default_author_reset: Use the main admin
       excerpt_length_label: Excerpt length (characters)
-      excerpt_length_help: Length of the excerpt imported when a feed does not import the full content.
+      excerpt_length_help: Choose the length of the excerpt imported when a feed is not set to import the full content.
       default_interval_label: Default fetch interval (minutes)
-      default_interval_help: Used by feeds without their own interval. Minimum 5.
-      first_run_max_items_label: Items read at a feed's first fetch
-      first_run_max_items_help: Only the newest items of a new feed are read; older ones are ignored for good.
+      default_interval_help: Set the default interval used by feeds to check for new items. Minimum 5. Can be set per feed in their settings.
+      first_run_max_items_label: Items fetched when a feed is added
+      first_run_max_items_help: Set the number of items that will be fetched the first time after a new feed is added. Only the newest items are fetched; older ones are ignored for good.
       max_items_label: Items per feed and per run
-      max_items_help: New items beyond this limit are published at the next run, 5 minutes later.
+      max_items_help: Set the maximum number of new items to fetch and publish at each run. New items beyond this limit will be published at the next run, 5 minutes later.
       backoff_max_hours_label: Maximum delay after errors (hours)
-      backoff_max_hours_help: After repeated errors, a feed waits twice as long after each new error, up to this delay. 0 disables this slowdown.
+      backoff_max_hours_help: Set the maximum delay before retrying a feed that keeps failing. After repeated errors, a feed waits twice as long after each new error, up to this delay. 0 disables this slowdown.
       disable_after_errors_label: Disable a feed after this many errors in a row
-      disable_after_errors_help: 0 never disables a feed. A disabled feed is enabled again from its edit page, which resets its error count.
-      error_log_label: Write the errors to a log file
-      error_log_help: "One line per failed run or failed item in <code>storage/logs/walsgit-feeder/</code>, one file per day; the 15 most recent files are kept."
+      disable_after_errors_help: Set how many consecutive errors would be needed before a feed should be automatically disabled. 0 never disables a feed. You can manually enable a feed again and that would reset its error count.
+      error_log_label: Log the errors to a file
+      error_log_help: "When activated, errors will be logged in <code>storage/logs/walsgit-feeder/</code>, one file per day, one line per failed run or failed item; only the 15 most recent files are kept."
 
   # Text inserted in imported content (in the forum's default language).
   lib:

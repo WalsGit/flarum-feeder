@@ -1,12 +1,10 @@
 walsgit-feeder:
   admin:
-    description: Importez des flux RSS et Atom sous forme de discussions.
-
     feeds:
       feeds_tab: Flux
       settings_tab: Réglages
-      cron_help: "Les flux sont récupérés toutes les 5 minutes par le planificateur de Flarum : assurez-vous d'avoir mis en place la tâche cron comme indiqué dans la <a>documentation de Flarum</a>."
-      scheduler_inactive: "Le planificateur de Flarum n'a pas tourné depuis 5 minutes : les flux ne sont pas récupérés automatiquement. Assurez-vous d'avoir mis en place la tâche cron comme indiqué dans la <a>documentation de Flarum</a>."
+      cron_help: "Feeder vérifie toutes les 5 minutes, via le planificateur de Flarum, s'il y a des flux à mettre à jour : assurez-vous d'avoir mis en place la tâche cron comme indiqué dans la <a>documentation de Flarum</a>."
+      scheduler_inactive: "Le planificateur de Flarum est inactif : les flux ne sont plus vérifiés ni récupérés. Mettez en place la tâche cron comme indiqué dans la <a>documentation de Flarum</a> pour activer le planificateur."
       add_button: Ajouter un flux
       empty: Aucun flux pour le moment.
       feed_column: Flux
@@ -16,14 +14,14 @@ walsgit-feeder:
       disabled: Désactivé
       tags_column: Tags
       error: "{count, plural, one {# erreur d'affilée} other {# erreurs d'affilée}}"
-      failed_items: "{count} en échec"
+      failed_items: "{count, plural, one {# en échec} other {# en échec}}"
       items_link: "{count, plural, one {# article} other {# articles}}"
       last_fetched: "Récupéré {time}"
       never_fetched: Jamais récupéré
       fetch_button: Récupérer maintenant
-      fetch_done: "Flux récupéré : {published} publié(s), {failed} en échec."
-      fetch_done_manual: "Flux récupéré : {pending} nouvel(s) article(s) à publier, {failed} en échec."
-      pending_items: "{count} en attente de publication"
+      fetch_done: "Flux récupéré : {published, plural, one {# publié} other {# publiés}}, {failed, plural, one {# en échec} other {# en échec}}."
+      fetch_done_manual: "Flux récupéré : {pending, plural, one {# nouvel article} other {# nouveaux articles}} à publier, {failed, plural, one {# en échec} other {# en échec}}."
+      pending_items: "{count, plural, one {# en attente de publication} other {# en attente de publication}}"
       retry_button: Relancer les articles en échec
       fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
       edit_button: Modifier
@@ -37,26 +35,26 @@ walsgit-feeder:
       edit_title: Modifier le flux
       url_label: URL du flux (RSS ou Atom)
       title_label: Nom
-      title_help: Affiché seulement dans cette liste. Laissez vide pour afficher l'URL.
+      title_help: Affiché seulement dans la liste des flux. Laissez vide pour utiliser l'URL comme nom du flux.
       author_label: Auteur
-      author_help: Le membre qui publie les discussions. Ses permissions s'appliquent (tags, approbation…). Sans auteur, c'est l'auteur par défaut des réglages qui publie.
+      author_help: Choisissez le membre qui sera l'auteur des discussions publiées depuis ce flux. Ses permissions s'appliquent (tags, approbation…). Sans auteur, l'auteur par défaut défini dans les réglages de Feeder sera utilisé.
       author_use_default: Utiliser l'auteur par défaut
       tags_label: Tags
-      tags_help: Tags donnés à chaque discussion. L'auteur doit avoir le droit d'y lancer des discussions.
-      no_tags_warning: Votre forum exige un tag principal sur chaque discussion (réglages des tags). Sans tag, les articles de ce flux échoueront.
-      publisher_label: Publier comme
+      tags_help: Choisissez les tags dans lesquels les discussions de ce flux seront publiées. L'auteur choisi doit avoir le droit d'y lancer des discussions.
+      no_tags_warning: "Attention : votre forum exige un tag principal sur chaque discussion (voir les réglages de l'extension Tags). Sans tag principal, les articles de ce flux ne pourront pas être publiés."
+      publisher_label: Publier en tant que
       interval_label: Intervalle de récupération (minutes)
-      interval_help: Laissez vide pour utiliser l'intervalle par défaut réglé plus bas (minimum 5).
+      interval_help: Laissez vide pour utiliser l'intervalle par défaut (minimum 5).
       future_items_only_label: Publier uniquement les futurs articles
-      future_items_only_help: Utilisé à la première récupération seulement. Activé, les articles déjà présents dans le flux ne sont pas publiés. Désactivé, les plus récents le sont, jusqu'au nombre ci-dessous.
+      future_items_only_help: Utilisée à la première récupération seulement. Si activée, les articles déjà présents dans le flux ne sont pas publiés. Si désactivée, les articles les plus récents sont publiés, jusqu'au nombre ci-dessous (champ affiché seulement quand l'option est désactivée).
       initial_items_label: Nombre d'articles actuels à publier
       auto_publish_label: Publier automatiquement les nouveaux articles
-      auto_publish_help: "Désactivé, les nouveaux articles attendent dans la liste des articles du flux, où vous les publiez ou les ignorez. À la première récupération, tous les articles lus y sont gardés, anciens compris."
+      auto_publish_help: "Si désactivée, les nouveaux articles attendent dans la liste des articles du flux, où vous pourrez les publier ou les ignorer manuellement."
       full_content_label: Importer le contenu complet
-      full_content_help: Désactivé, chaque discussion contient un extrait et un lien vers la source.
-      use_item_date_label: Dater les discussions avec la date de l'article
-      use_item_date_help: Désactivé, une discussion est datée de sa création. Activé, elle prend la date indiquée par le flux (s'il n'y en a pas, ou si elle est dans le futur, la date de création est gardée). Les discussions antidatées apparaissent plus bas dans la liste « Dernières ».
-      full_content_warning: Republier des articles entiers peut enfreindre le droit d'auteur ou les conditions d'utilisation du site source. N'activez cette option que pour des sources qui vous appartiennent ou qui l'autorisent.
+      full_content_help: Importe le contenu complet de l'article dans le premier message de sa discussion. Si désactivée, seuls un extrait et un lien vers la source sont importés.
+      use_item_date_label: Utiliser la date d'origine de l'article comme date de la discussion
+      use_item_date_help: Si activée, chaque discussion prend la date indiquée par le flux (s'il n'y en a pas, ou si elle est dans le futur, la date de création est utilisée). Si désactivée, la discussion est datée avec la date de sa création dans le forum.
+      full_content_warning: "Attention : republier des articles entiers peut enfreindre le droit d'auteur ou les conditions d'utilisation du site source. N'activez cette option que pour des sources qui vous appartiennent ou qui l'autorisent."
       enabled_label: Activé
       submit_button: Enregistrer
       submit_close_button: Enregistrer et fermer
@@ -66,16 +64,16 @@ walsgit-feeder:
 
     items:
       title: "Articles de {feed}"
-      help: Les 50 derniers articles importés de ce flux.
+      help: Liste des 50 derniers articles importés de ce flux.
       retry_button: Relancer
       retry_done: L'article a été importé.
       retry_still_failed: L'article a encore échoué. Son erreur est affichée dans la liste.
       retry_gone: L'article n'est plus dans le flux, il n'a pas pu être réimporté.
       retry_failed: "Le flux n'a pas pu être récupéré : {error}"
       publish_button: Publier
-      publish_all_button: "Tout publier ({count} en attente)"
+      publish_all_button: "Tout publier ({count, plural, one {# en attente} other {# en attente}})"
       skip_button: Ignorer
-      skip_all_button: "Tout ignorer ({count} en attente)"
+      skip_all_button: "Tout ignorer ({count, plural, one {# en attente} other {# en attente}})"
       empty: Aucun article importé pour le moment.
       item_column: Article
       status_column: État
@@ -98,16 +96,16 @@ walsgit-feeder:
       title: Publier
       confirm_one: "Publier « {title} » ?"
       confirm_all: "Publier {count, plural, one {l'article en attente} other {les # articles en attente}} ?"
-      date_now: Dater la discussion de maintenant
-      date_item: Utiliser la date de l'article
-      date_help: Sans date, ou avec une date dans le futur, l'article est daté de maintenant. Les discussions antidatées apparaissent plus bas dans la liste « Récentes ».
+      date_now: Utiliser la date et l'heure actuelles
+      date_item: Utiliser la date d'origine de l'article
+      date_help: Sans date, ou avec une date dans le futur, l'article prendra la date et l'heure actuelles.
       submit_button: Publier
       done_one: L'article a été publié.
       failed_one: L'article n'a pas pu être publié. Voyez son erreur dans la liste.
       gone_one: L'article n'est plus dans le flux, il n'a donc pas pu être publié.
       filtered_one: "L'article a été filtré à la relecture : {reason}"
-      done_all: "{published} publié(s), {failed} en échec."
-      gone_all: "{count, plural, one {# article n'est} other {# articles ne sont}} plus dans le flux : vous pouvez les ignorer."
+      done_all: "{published, plural, one {# publié} other {# publiés}}, {failed, plural, one {# en échec} other {# en échec}}."
+      gone_all: "{count, plural, one {# article n'est plus dans le flux : vous pouvez l'ignorer} other {# articles ne sont plus dans le flux : vous pouvez les ignorer}}."
       filtered_all: "{count, plural, one {# article a été filtré} other {# articles ont été filtrés}} à la relecture."
 
     skip_items:
@@ -125,22 +123,22 @@ walsgit-feeder:
       choose_button: Choisir un membre
     settings:
       default_author_label: Auteur par défaut
-      default_author_help: Choisissez le membre qui publie les items des flux. Vous pouvez choisir un autre auteur pour chaque flux dans ses options.
+      default_author_help: Choisissez le membre utilisé par défaut (ou en repli) comme auteur des discussions créées à partir des articles des flux. Vous pouvez choisir un autre auteur pour chaque flux dans ses réglages.
       default_author_reset: Utiliser l'admin principal
       excerpt_length_label: Longueur de l'extrait (caractères)
-      excerpt_length_help: Longueur de l'extrait importé quand un flux n'importe pas le contenu complet.
+      excerpt_length_help: Choisissez la longueur de l'extrait importé quand un flux n'est pas réglé pour importer le contenu complet.
       default_interval_label: Intervalle de récupération par défaut (minutes)
-      default_interval_help: Utilisé par les flux sans intervalle propre. Minimum 5.
-      first_run_max_items_label: Articles lus à la première récupération d'un flux
-      first_run_max_items_help: Seuls les articles les plus récents d'un nouveau flux sont lus ; les plus anciens sont ignorés définitivement.
+      default_interval_help: Intervalle par défaut utilisé par les flux pour vérifier s'il y a de nouveaux articles. Minimum 5. Réglable pour chaque flux dans ses réglages.
+      first_run_max_items_label: Articles récupérés à l'ajout d'un flux
+      first_run_max_items_help: Nombre d'articles récupérés la première fois après l'ajout d'un flux. Seuls les plus récents sont récupérés ; les plus anciens sont ignorés définitivement.
       max_items_label: Articles par flux et par passage
-      max_items_help: Les nouveaux articles au-delà de cette limite sont publiés au passage suivant, 5 minutes plus tard.
+      max_items_help: Nombre maximal de nouveaux articles récupérés et publiés à chaque passage. Les nouveaux articles au-delà de cette limite seront publiés au passage suivant, 5 minutes plus tard.
       backoff_max_hours_label: Délai maximal après des erreurs (heures)
-      backoff_max_hours_help: Après des erreurs répétées, un flux attend deux fois plus longtemps à chaque nouvelle erreur, jusqu'à ce délai. 0 désactive ce ralentissement.
+      backoff_max_hours_help: Délai maximal avant de réessayer un flux qui continue d'échouer. Après des erreurs répétées, un flux attend deux fois plus longtemps à chaque nouvelle erreur, jusqu'à ce délai. 0 désactive ce ralentissement.
       disable_after_errors_label: Désactiver un flux après ce nombre d'erreurs consécutives
-      disable_after_errors_help: 0 ne désactive jamais un flux. Un flux désactivé se réactive depuis sa page d'édition, ce qui remet son compteur d'erreurs à zéro.
-      error_log_label: Écrire les erreurs dans un fichier journal
-      error_log_help: "Une ligne par passage ou article en échec dans <code>storage/logs/walsgit-feeder/</code>, un fichier par jour ; les 15 plus récents sont conservés."
+      disable_after_errors_help: Nombre d'erreurs consécutives avant qu'un flux ne soit désactivé automatiquement. 0 pour ne jamais désactiver un flux. Vous pouvez réactiver un flux manuellement, ce qui remet son compteur d'erreurs à zéro.
+      error_log_label: Journaliser les erreurs dans un fichier
+      error_log_help: "Si activée, les erreurs sont écrites dans <code>storage/logs/walsgit-feeder/</code>, un fichier par jour, une ligne par passage ou article en échec ; seuls les 15 fichiers les plus récents sont conservés."
 
   # Texte inséré dans le contenu importé (dans la langue par défaut du forum).
   lib:
