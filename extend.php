@@ -15,6 +15,8 @@ use Flarum\Api\Context;
 use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Schema;
 use Flarum\Extend;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Support\Carbon;
 use Illuminate\Console\Scheduling\Event;
 use Walsgit\Feeder\Api\FeedItemResource;
 use Walsgit\Feeder\Api\FeedResource;
@@ -46,6 +48,12 @@ return [
                 ->nullable()
                 ->visible(fn ($forum, Context $context) => $context->getActor()->isAdmin())
                 ->get(fn () => ($id = resolve(FeedAuthor::class)->mainAdmin()?->id) ? (string) $id : null),
+            // Same rule as the admin dashboard's scheduler status: `schedule:run` ran in the last 5 minutes.
+            // shortcut: reads Flarum's internal cache key, update if core renames `flarum:schedule:last_run`.
+            Schema\Boolean::make('walsgitFeederSchedulerActive')
+                ->visible(fn ($forum, Context $context) => $context->getActor()->isAdmin())
+                ->get(fn () => ($lastRun = resolve(Cache::class)->get('flarum:schedule:last_run'))
+                    && Carbon::parse($lastRun)->greaterThan(Carbon::now()->subMinutes(5))),
         ]),
 
     (new Extend\ServiceProvider())
