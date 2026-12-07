@@ -203,6 +203,11 @@ export default class FeedsPage extends ExtensionPage {
             <Button className="Button Button--link" onclick={() => this.go('items', feed)}>
               {t('items_link', { count: feed.itemCount() })}
             </Button>
+            {feed.pendingItemCount() > 0 && (
+              <Button className="Button Button--link" icon="fas fa-hourglass-half" onclick={() => this.go('items', feed)}>
+                {t('pending_items', { count: feed.pendingItemCount() })}
+              </Button>
+            )}
             {feed.failedItemCount() > 0 && [
               <span className="wfd-error">
                 <i className="fas fa-exclamation-triangle" aria-hidden="true" /> {t('failed_items', { count: feed.failedItemCount() })}
@@ -312,7 +317,7 @@ export default class FeedsPage extends ExtensionPage {
    * Runs the feed now (`fetch`), or retries its failed items (`retry-failed`), then reports what changed.
    */
   run(feed: Feed, action: 'fetch' | 'retry-failed') {
-    const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount() };
+    const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount(), pending: feed.pendingItemCount() };
     this.fetching.add(feed.id()!);
 
     app
@@ -322,10 +327,15 @@ export default class FeedsPage extends ExtensionPage {
         const error = feed.lastError();
         const published = feed.publishedItemCount() - before.published;
         const failed = action === 'retry-failed' ? feed.failedItemCount() : feed.failedItemCount() - before.failed;
+        const pending = feed.pendingItemCount() - before.pending;
 
         app.alerts.show(
           { type: error || failed > 0 ? 'error' : 'success' },
-          error ? t('fetch_failed', { error }) : t('fetch_done', { published, failed })
+          error
+            ? t('fetch_failed', { error })
+            : feed.autoPublish()
+            ? t('fetch_done', { published, failed })
+            : t('fetch_done_manual', { pending, failed })
         );
       })
       .finally(() => {

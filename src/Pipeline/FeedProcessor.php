@@ -44,6 +44,7 @@ class FeedProcessor
 {
     public const DEFAULT_EXCERPT_LENGTH = 500;
     public const DEFAULT_MAX_ITEMS_PER_RUN = 20;
+    public const DEFAULT_FIRST_RUN_MAX_ITEMS = 50;
     public const DEFAULT_DISABLE_AFTER_ERRORS = 0; // never
     public const TITLE_MAX_LENGTH = 80; // Flarum's discussion title limit
 
@@ -103,11 +104,19 @@ class FeedProcessor
         $new = $this->newItems($feed, $items);
 
         if ($firstRun) {
-            $new = $this->skipOldItems($feed, $new);
+            // Big feeds hold hundreds of entries: only the newest ones are read (the rest are never stored).
+            $cap = (int) $this->settings->get('walsgit-feeder.first_run_max_items', self::DEFAULT_FIRST_RUN_MAX_ITEMS);
+            $new = array_slice($new, -($cap > 0 ? $cap : self::DEFAULT_FIRST_RUN_MAX_ITEMS));
+
+            // Manual feeds keep every item pending: the admin chooses what to publish.
+            if ($feed->auto_publish) {
+                $new = $this->skipOldItems($feed, $new);
+            }
         }
 
         $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
-        $max = $max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN;
+        // The limit spares publishing work: manual feeds only store their items.
+        $max = ! $feed->auto_publish ? PHP_INT_MAX : ($max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN);
         $result->remaining = max(0, count($new) - $max);
 
         foreach (array_slice($new, 0, $max) as $item) {
@@ -148,12 +157,22 @@ class FeedProcessor
             }
         }
 
-        // Feeds list the newest first: reverse, then sort by date (stable sort, undated items keep that order).
-        $new = array_reverse(array_values($new));
-        $date = fn (FeedItemData $item) => ($item->publishedAt ?? $item->updatedAt)?->getTimestamp() ?? 0;
-        usort($new, fn (FeedItemData $a, FeedItemData $b) => $date($a) <=> $date($b));
+        return $this->oldestFirst(array_values($new));
+    }
 
-        return $new;
+    /**
+     * @param list<FeedItemData> $items as listed by the feed
+     *
+     * @return list<FeedItemData>
+     */
+    private function oldestFirst(array $items): array
+    {
+        // Feeds list the newest first: reverse, then sort by date (stable sort, undated items keep that order).
+        $items = array_reverse($items);
+        $date = fn (FeedItemData $item) => ($item->publishedAt ?? $item->updatedAt)?->getTimestamp() ?? 0;
+        usort($items, fn (FeedItemData $a, FeedItemData $b) => $date($a) <=> $date($b));
+
+        return $items;
     }
 
     /**
@@ -199,8 +218,77 @@ class FeedProcessor
 
                 return;
             }
+        } catch (Throwable $e) {
+            $this->fail($feed, $item, $feedItem, $e, $result);
 
-            $payload = $this->payload($feed, $item, $actor);
+            return;
+        }
+
+        if (! $feed->auto_publish) {
+            $result->pending++; // waits for an admin: see publishPending()
+
+            return;
+        }
+
+        $this->publish($feed, $feedItem, $item, $actor, $result);
+    }
+
+    /**
+     * Manual publishing: reads the feed again and publishes its pending items, or only $itemId
+     * (pending or skipped). Items no longer in the feed keep their status and are counted as `gone`.
+     *
+     * @param bool $useItemDate date the discussions with the item's date instead of now
+     */
+    public function publishPending(Feed $feed, ?int $itemId = null, bool $useItemDate = false): FeedRunResult
+    {
+        $result = new FeedRunResult();
+
+        $pending = $feed->items()
+            ->when(
+                $itemId !== null,
+                fn ($query) => $query->whereKey($itemId)->whereIn('status', [FeedItem::STATUS_PENDING, FeedItem::STATUS_SKIPPED]),
+                fn ($query) => $query->where('status', FeedItem::STATUS_PENDING)
+            )
+            ->get()
+            ->keyBy('guid_hash');
+
+        if ($pending->isEmpty()) {
+            return $result;
+        }
+
+        try {
+            if ($this->publishers->get($feed->publisher) === null) {
+                throw new FeedRunException("Unknown publisher \"$feed->publisher\" (is the extension that provides it enabled?)");
+            }
+
+            $actor = $this->author->for($feed) ?? throw new FeedRunException('No author: the feed has none and no default author was found.');
+            $items = $this->parser->parse((string) $this->fetcher->fetch($feed->url)->body, $feed->url);
+        } catch (Throwable $e) {
+            $result->error = $e->getMessage();
+
+            return $result;
+        }
+
+        foreach ($this->oldestFirst($items) as $item) {
+            $feedItem = $pending->pull($item->guidHash);
+
+            if ($feedItem !== null) {
+                $this->publish($feed, $feedItem, $item, $actor, $result, $useItemDate);
+            }
+        }
+
+        $result->gone = $pending->count();
+
+        return $result;
+    }
+
+    /**
+     * Builds the payload and publishes a stored item, then marks it published (or failed).
+     */
+    private function publish(Feed $feed, FeedItem $feedItem, FeedItemData $item, User $actor, FeedRunResult $result, ?bool $useItemDate = null): void
+    {
+        try {
+            $payload = $this->payload($feed, $item, $actor, $useItemDate ?? $feed->use_item_date);
             $this->events->dispatch(new BeforePublish($feed, $feedItem, $item, $payload));
 
             $published = $this->publishers->get($feed->publisher)?->publish($feed, $feedItem, $payload);
@@ -218,21 +306,26 @@ class FeedProcessor
 
             $this->events->dispatch(new ItemPublished($feed, $feedItem, $published));
         } catch (Throwable $e) {
-            $result->failed++;
-            $this->log->itemFailed($feed, $item, ErrorMessage::from($e));
+            $this->fail($feed, $item, $feedItem, $e, $result);
+        }
+    }
 
-            try {
-                // A listener may throw before the row exists: store it as failed too.
-                $feedItem ??= $this->store($feed, $item, null);
+    private function fail(Feed $feed, FeedItemData $item, ?FeedItem $feedItem, Throwable $e, FeedRunResult $result): void
+    {
+        $result->failed++;
+        $this->log->itemFailed($feed, $item, ErrorMessage::from($e));
 
-                if ($feedItem !== null && $feedItem->status !== FeedItem::STATUS_PUBLISHED) {
-                    $feedItem->status = FeedItem::STATUS_FAILED;
-                    $feedItem->error = mb_substr(ErrorMessage::from($e), 0, 2000);
-                    $feedItem->save();
-                }
-            } catch (Throwable) {
-                // The database refuses the row: the item will simply be read again next run.
+        try {
+            // A listener may throw before the row exists: store it as failed too.
+            $feedItem ??= $this->store($feed, $item, null);
+
+            if ($feedItem !== null && $feedItem->status !== FeedItem::STATUS_PUBLISHED) {
+                $feedItem->status = FeedItem::STATUS_FAILED;
+                $feedItem->error = mb_substr(ErrorMessage::from($e), 0, 2000);
+                $feedItem->save();
             }
+        } catch (Throwable) {
+            // The database refuses the row: the item will simply be read again next run.
         }
     }
 
@@ -269,7 +362,7 @@ class FeedProcessor
         return $feedItem;
     }
 
-    private function payload(Feed $feed, FeedItemData $item, User $actor): PublishPayload
+    private function payload(Feed $feed, FeedItemData $item, User $actor, bool $useItemDate): PublishPayload
     {
         $title = $item->title !== '' ? $item->title : $this->translator->trans('walsgit-feeder.lib.untitled');
 
@@ -304,7 +397,7 @@ class FeedProcessor
             content: $body !== '' ? $body : $title,
             tagIds: array_values(array_map('intval', $feed->tag_ids ?? [])),
             actor: $actor,
-            date: $feed->use_item_date ? $this->itemDate($item) : null,
+            date: $useItemDate ? $this->itemDate($item) : null,
         );
     }
 

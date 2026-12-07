@@ -24,6 +24,10 @@ export default class Feed extends Model {
   useItemDate() {
     return Model.attribute<boolean>('useItemDate').call(this);
   }
+  autoPublish() {
+    return Model.attribute<boolean>('autoPublish').call(this);
+  }
+
   futureItemsOnly() {
     return Model.attribute<boolean>('futureItemsOnly').call(this);
   }
@@ -60,6 +64,10 @@ export default class Feed extends Model {
   publishedItemCount() {
     return Model.attribute<number>('publishedItemCount').call(this);
   }
+  pendingItemCount() {
+    return Model.attribute<number>('pendingItemCount').call(this);
+  }
+
   discussionCount() {
     return Model.attribute<number>('discussionCount').call(this);
   }

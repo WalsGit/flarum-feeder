@@ -1,9 +1,11 @@
 import app from 'flarum/admin/app';
+import type Mithril from 'mithril';
 import Component, { ComponentAttrs } from 'flarum/common/Component';
 import Button from 'flarum/common/components/Button';
 import humanTime from 'flarum/common/utils/humanTime';
 import type Feed from '../../common/models/Feed';
 import type FeedItem from '../../common/models/FeedItem';
+import PublishItemsModal from './PublishItemsModal';
 
 export interface IFeedItemsPageAttrs extends ComponentAttrs {
   feed: Feed;
@@ -25,7 +27,7 @@ const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.adm
  * The last items imported from one feed, with the discussion each one became.
  */
 export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
-  /** ID of the item being retried. */
+  /** ID of the item being retried or skipped. */
   retrying: string | null = null;
 
   view() {
@@ -39,7 +41,19 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
           {t('back_button')}
         </Button>
         <h3>{t('title', { feed: feed.title() || feed.url() })}</h3>
-        <p className="helpText">{t('help')}</p>
+        <div className="wfd-items-header">
+          <p className="helpText">{t('help')}</p>
+          {feed.pendingItemCount() > 0 && (
+            <Button
+              className="Button Button--primary"
+              icon="fas fa-paper-plane"
+              disabled={!feed.isEnabled()}
+              onclick={() => app.modal.show(PublishItemsModal, { feed })}
+            >
+              {t('publish_all_button', { count: feed.pendingItemCount() })}
+            </Button>
+          )}
+        </div>
         {!items.length ? (
           <p>{t('empty')}</p>
         ) : (
@@ -51,6 +65,7 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
                 <th>{t('published_column')}</th>
                 <th>{t('fetched_column')}</th>
                 <th>{t('discussion_column')}</th>
+                <th>{t('actions_column')}</th>
               </tr>
             </thead>
             <tbody>
@@ -68,17 +83,6 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
                         item.title()
                       )}
                       {item.error() && <div className="helpText wfd-error">{item.error()}</div>}
-                      {item.status() === 'failed' && (
-                        <Button
-                          className="Button Button--link"
-                          icon="fas fa-redo"
-                          loading={this.retrying === item.id()}
-                          disabled={!feed.isEnabled() || (this.retrying !== null && this.retrying !== item.id())}
-                          onclick={() => this.retry(item)}
-                        >
-                          {t('retry_button')}
-                        </Button>
-                      )}
                     </td>
                     <td className={`wfd-status wfd-status--${item.status()}`}>{t(`status_${item.status()}`)}</td>
                     <td>{item.sourcePublishedAt() ? humanTime(item.sourcePublishedAt()!) : '–'}</td>
@@ -92,6 +96,7 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
                         '–'
                       )}
                     </td>
+                    <td className="wfd-item-actions">{this.actions(item)}</td>
                   </tr>
                 );
               })}
@@ -103,6 +108,66 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
         </Button>
       </div>
     );
+  }
+
+  /**
+   * The buttons of one item: publish or skip a pending one, publish a skipped one, retry a failed one.
+   */
+  actions(item: FeedItem): Mithril.Children {
+    const feed = this.attrs.feed;
+    const busy = this.retrying !== null;
+    const status = item.status();
+
+    return [
+      ['pending', 'skipped'].includes(status) && (
+        <Button
+          className="Button Button--link"
+          icon="fas fa-paper-plane"
+          disabled={!feed.isEnabled() || busy}
+          onclick={() => app.modal.show(PublishItemsModal, { feed, item })}
+        >
+          {t('publish_button')}
+        </Button>
+      ),
+      status === 'pending' && (
+        <Button
+          className="Button Button--link"
+          icon="fas fa-ban"
+          loading={this.retrying === item.id()}
+          disabled={busy}
+          onclick={() => this.skip(item)}
+        >
+          {t('skip_button')}
+        </Button>
+      ),
+      status === 'failed' && (
+        <Button
+          className="Button Button--link"
+          icon="fas fa-redo"
+          loading={this.retrying === item.id()}
+          disabled={!feed.isEnabled() || (busy && this.retrying !== item.id())}
+          onclick={() => this.retry(item)}
+        >
+          {t('retry_button')}
+        </Button>
+      ),
+    ];
+  }
+
+  /**
+   * Skips one pending item: it will never be published (unless published by hand later).
+   */
+  skip(item: FeedItem) {
+    const feed = this.attrs.feed;
+    this.retrying = item.id()!;
+
+    app
+      .request<any>({ method: 'POST', url: `${app.forum.attribute('apiUrl')}/walsgit-feeder-feeds/${feed.id()}/skip-pending?itemId=${item.id()}` })
+      .then(() => app.store.find('walsgit-feeder-feeds', feed.id()!, { include: 'user,latestItems.discussion' }))
+      .finally(() => {
+        this.retrying = null;
+        m.redraw();
+      });
   }
 
   /**

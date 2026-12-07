@@ -64,6 +64,7 @@ class FeedResource extends AbstractDatabaseResource
             'items',
             'items as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
             'items as published_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PUBLISHED),
+            'items as pending_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PENDING),
             // discussion_id is nulled when the discussion is deleted: these still exist.
             'items as discussions_count' => fn (Builder $q) => $q->whereNotNull('discussion_id'),
         ]);
@@ -103,6 +104,46 @@ class FeedResource extends AbstractDatabaseResource
 
                     return $this->runNow($feed, $context);
                 }),
+            // Manual publishing: reads the feed again and publishes its pending items, or only `?itemId=ID` (pending or skipped).
+            // `?useItemDate=1` dates the discussions with the items' dates.
+            Endpoint\Endpoint::make('publishPending')
+                ->route('POST', '/{id}/publish-pending')
+                ->admin()
+                ->action(function (FlarumContext $context) {
+                    /** @var Feed $feed */
+                    $feed = $context->model;
+                    $itemId = $context->queryParam('itemId');
+
+                    return $this->locked($feed, $context, function () use ($feed, $itemId, $context) {
+                        $result = $this->container->make(FeedProcessor::class)->publishPending(
+                            $feed,
+                            $itemId !== null ? (int) $itemId : null,
+                            (bool) $context->queryParam('useItemDate'),
+                        );
+
+                        if ($result->error !== null) {
+                            throw new ValidationException(['feed' => "The feed could not be read: $result->error"]);
+                        }
+                    });
+                }),
+            // Manual publishing: one pending item will never be published (`?itemId=ID`).
+            Endpoint\Endpoint::make('skipPending')
+                ->route('POST', '/{id}/skip-pending')
+                ->admin()
+                ->action(function (FlarumContext $context) {
+                    /** @var Feed $feed */
+                    $feed = $context->model;
+                    $skipped = $feed->items()
+                        ->where('status', FeedItem::STATUS_PENDING)
+                        ->whereKey((int) $context->queryParam('itemId'))
+                        ->update(['status' => FeedItem::STATUS_SKIPPED]);
+
+                    if ($skipped === 0) {
+                        throw new ValidationException(['item' => 'This item is not a pending item of this feed.']);
+                    }
+
+                    return $this->query($context)->findOrFail($feed->id);
+                }),
         ];
     }
 
@@ -134,6 +175,14 @@ class FeedResource extends AbstractDatabaseResource
      */
     private function runNow(Feed $feed, FlarumContext $context): Feed
     {
+        return $this->locked($feed, $context, fn () => $this->container->make(FeedProcessor::class)->process($feed, true));
+    }
+
+    /**
+     * Runs $work on an enabled feed while no other request works on it, then returns the feed with fresh counts.
+     */
+    private function locked(Feed $feed, FlarumContext $context, callable $work): Feed
+    {
         $this->assertEnabled($feed);
 
         $lock = $this->cache->lock("walsgit-feeder.fetch.$feed->id", 300);
@@ -143,12 +192,11 @@ class FeedResource extends AbstractDatabaseResource
         }
 
         try {
-            $this->container->make(FeedProcessor::class)->process($feed, true);
+            $work();
         } finally {
             $lock->release();
         }
 
-        // Fresh counts for the response.
         return $this->query($context)->findOrFail($feed->id);
     }
 
@@ -206,6 +254,9 @@ class FeedResource extends AbstractDatabaseResource
             Schema\Boolean::make('useItemDate')
                 ->property('use_item_date')
                 ->writable(),
+            Schema\Boolean::make('autoPublish')
+                ->property('auto_publish')
+                ->writable(),
             Schema\Boolean::make('futureItemsOnly')
                 ->property('future_items_only')
                 ->writable(),
@@ -241,6 +292,8 @@ class FeedResource extends AbstractDatabaseResource
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
             Schema\Integer::make('publishedItemCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('published_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_PUBLISHED)->count())),
+            Schema\Integer::make('pendingItemCount')
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('pending_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_PENDING)->count())),
             Schema\Integer::make('discussionCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('discussions_count') ?? $feed->items()->whereNotNull('discussion_id')->count())),
             Schema\DateTime::make('createdAt')->property('created_at'),

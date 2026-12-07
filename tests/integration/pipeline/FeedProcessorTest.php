@@ -365,4 +365,82 @@ class FeedProcessorTest extends TestCase
 
         $this->assertSame([2], Discussion::query()->pluck('user_id')->unique()->values()->all());
     }
+
+    public function test_manual_feeds_keep_new_items_pending(): void
+    {
+        $result = $this->processor([$this->rss()])->process($this->feed(['auto_publish' => false]));
+
+        $this->assertSame(3, $result->pending);
+        $this->assertSame(0, $result->published);
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PENDING)->count());
+        $this->assertSame(0, Discussion::query()->count());
+    }
+
+    public function test_pending_items_are_published_from_the_feed_read_again(): void
+    {
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->processor([$this->rss()])->process($feed);
+        $first = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+
+        // One item first, then the rest; the feed is read again each time.
+        $result = $this->processor([$this->rss(), $this->rss()])->publishPending($feed, $first->id);
+        $this->assertSame(1, $result->published);
+        $this->assertSame(FeedItem::STATUS_PUBLISHED, $first->refresh()->status);
+        $this->assertNotNull($first->discussion_id);
+
+        $result = $this->processor([$this->rss()])->publishPending($feed);
+        $this->assertSame(2, $result->published);
+        $this->assertSame(0, $result->gone);
+        $this->assertSame(3, Discussion::query()->count());
+    }
+
+    public function test_pending_items_gone_from_the_feed_stay_pending(): void
+    {
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->processor([$this->rss()])->process($feed);
+
+        $empty = new Response(200, [], '<?xml version="1.0"?><rss version="2.0"><channel><title>Empty</title><link>https://example.com</link><description>-</description></channel></rss>');
+        $result = $this->processor([$empty])->publishPending($feed);
+
+        $this->assertSame(0, $result->published);
+        $this->assertSame(3, $result->gone);
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PENDING)->count());
+    }
+
+    public function test_a_manual_feed_keeps_all_items_of_its_first_run_pending(): void
+    {
+        // The first-run options only apply to automatic publishing.
+        $result = $this->processor([$this->rss()])->process($this->feed(['auto_publish' => false, 'future_items_only' => true]));
+
+        $this->assertSame(3, $result->pending);
+        $this->assertSame(0, FeedItem::query()->where('status', FeedItem::STATUS_SKIPPED)->count());
+    }
+
+    public function test_the_first_run_reads_only_the_newest_items(): void
+    {
+        $this->setting('walsgit-feeder.first_run_max_items', '2');
+
+        $this->processor([$this->rss()])->process($this->feed(['auto_publish' => false]));
+
+        $this->assertSame(2, FeedItem::query()->count());
+        $this->assertNotNull(FeedItem::query()->where('guid', 'urn:example:1')->first(), 'The dated item is the newest.');
+    }
+
+    public function test_a_skipped_item_can_be_published_with_its_own_date(): void
+    {
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->processor([$this->rss()])->process($feed);
+        $first = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $first->status = FeedItem::STATUS_SKIPPED;
+        $first->save();
+
+        $this->assertSame(2, $this->processor([$this->rss()])->publishPending($feed)->published, 'Publish all leaves skipped items out.');
+        $this->assertSame(FeedItem::STATUS_SKIPPED, $first->refresh()->status);
+
+        $result = $this->processor([$this->rss()])->publishPending($feed, $first->id, true);
+
+        $this->assertSame(1, $result->published);
+        $discussion = Discussion::query()->findOrFail($first->refresh()->discussion_id);
+        $this->assertSame('2026-11-30 10:00:00', $discussion->created_at?->utc()->format('Y-m-d H:i:s'));
+    }
 }

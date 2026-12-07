@@ -21,6 +21,8 @@ walsgit-feeder:
       never_fetched: Jamais récupéré
       fetch_button: Récupérer maintenant
       fetch_done: "Flux récupéré : {published} publié(s), {failed} en échec."
+      fetch_done_manual: "Flux récupéré : {pending} nouvel(s) article(s) à publier, {failed} en échec."
+      pending_items: "{count} en attente de publication"
       retry_button: Relancer les articles en échec
       fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
       edit_button: Modifier
@@ -47,6 +49,8 @@ walsgit-feeder:
       future_items_only_label: Publier uniquement les futurs articles
       future_items_only_help: Utilisé à la première récupération seulement. Activé, les articles déjà présents dans le flux ne sont pas publiés. Désactivé, les plus récents le sont, jusqu'au nombre ci-dessous.
       initial_items_label: Nombre d'articles actuels à publier
+      auto_publish_label: Publier automatiquement les nouveaux articles
+      auto_publish_help: "Désactivé, les nouveaux articles attendent dans la liste des articles du flux, où vous les publiez ou les ignorez. À la première récupération, tous les articles lus y sont gardés, anciens compris."
       full_content_label: Importer le contenu complet
       full_content_help: Désactivé, chaque discussion contient un extrait et un lien vers la source.
       use_item_date_label: Dater les discussions avec la date de l'article
@@ -66,12 +70,16 @@ walsgit-feeder:
       retry_still_failed: L'article a encore échoué. Son erreur est affichée dans la liste.
       retry_gone: L'article n'est plus dans le flux, il n'a pas pu être réimporté.
       retry_failed: "Le flux n'a pas pu être récupéré : {error}"
+      publish_button: Publier
+      publish_all_button: "Tout publier ({count} en attente)"
+      skip_button: Ignorer
       empty: Aucun article importé pour le moment.
       item_column: Article
       status_column: État
       published_column: Publié
       fetched_column: Récupéré
       discussion_column: Discussion
+      actions_column: Actions
       discussion_link: "Créée {time}"
       status_published: Publié
       status_filtered: Filtré
@@ -82,6 +90,20 @@ walsgit-feeder:
 
     publishers:
       discussion: Une discussion par article
+
+    publish_items:
+      title: Publier
+      confirm_one: "Publier « {title} » ?"
+      confirm_all: "Publier {count, plural, one {l'article en attente} other {les # articles en attente}} ?"
+      date_now: Dater la discussion de maintenant
+      date_item: Utiliser la date de l'article
+      date_help: Sans date, ou avec une date dans le futur, l'article est daté de maintenant. Les discussions antidatées apparaissent plus bas dans la liste « Récentes ».
+      submit_button: Publier
+      done_one: L'article a été publié.
+      failed_one: L'article n'a pas pu être publié. Voyez son erreur dans la liste.
+      gone_one: L'article n'est plus dans le flux, il n'a donc pas pu être publié.
+      done_all: "{published} publié(s), {failed} en échec."
+      gone_all: "{count, plural, one {# article n'est} other {# articles ne sont}} plus dans le flux : vous pouvez les ignorer."
 
     delete_feed:
       title: Supprimer le flux
@@ -99,6 +121,8 @@ walsgit-feeder:
       excerpt_length_help: Longueur de l'extrait importé quand un flux n'importe pas le contenu complet.
       default_interval_label: Intervalle de récupération par défaut (minutes)
       default_interval_help: Utilisé par les flux sans intervalle propre. Minimum 5.
+      first_run_max_items_label: Articles lus à la première récupération d'un flux
+      first_run_max_items_help: Seuls les articles les plus récents d'un nouveau flux sont lus ; les plus anciens sont ignorés définitivement.
       max_items_label: Articles par flux et par passage
       max_items_help: Les nouveaux articles au-delà de cette limite sont publiés au passage suivant, 5 minutes plus tard.
       backoff_max_hours_label: Délai maximal après des erreurs (heures)

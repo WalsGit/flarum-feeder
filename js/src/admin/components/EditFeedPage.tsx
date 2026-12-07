@@ -43,6 +43,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   fullContent!: Stream<boolean>;
   useItemDate!: Stream<boolean>;
   futureItemsOnly!: Stream<boolean>;
+  autoPublish!: Stream<boolean>;
   initialItems!: Stream<string>;
   isEnabled!: Stream<boolean>;
 
@@ -67,6 +68,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
     this.fullContent = Stream(!!this.feed.fullContent());
     this.useItemDate = Stream(!!this.feed.useItemDate());
+    this.autoPublish = Stream(this.feed.exists ? !!this.feed.autoPublish() : true);
     this.futureItemsOnly = Stream(this.feed.exists ? !!this.feed.futureItemsOnly() : true);
     this.initialItems = Stream(String(this.feed.exists ? this.feed.initialItems() : 5));
     this.isEnabled = Stream(this.feed.exists ? !!this.feed.isEnabled() : true);
@@ -181,8 +183,19 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       50
     );
 
-    // Only used by the first run: hidden once the feed has items.
-    if (!this.feed.exists || !this.feed.itemCount()) {
+    items.add(
+      'autoPublish',
+      <div className="Form-group">
+        <Switch state={this.autoPublish()} onchange={this.autoPublish}>
+          {t('auto_publish_label')}
+        </Switch>
+        <div className="helpText">{t('auto_publish_help')}</div>
+      </div>,
+      47
+    );
+
+    // Only used by the first run of an automatic feed: hidden once the feed has items.
+    if (this.autoPublish() && (!this.feed.exists || !this.feed.itemCount())) {
       items.add(
         'futureItemsOnly',
         <div className="Form-group">
@@ -217,16 +230,19 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       40
     );
 
-    items.add(
-      'useItemDate',
-      <div className="Form-group">
-        <Switch state={this.useItemDate()} onchange={this.useItemDate}>
-          {t('use_item_date_label')}
-        </Switch>
-        <div className="helpText">{t('use_item_date_help')}</div>
-      </div>,
-      30
-    );
+    // Manual publishing asks for the date each time.
+    if (this.autoPublish()) {
+      items.add(
+        'useItemDate',
+        <div className="Form-group">
+          <Switch state={this.useItemDate()} onchange={this.useItemDate}>
+            {t('use_item_date_label')}
+          </Switch>
+          <div className="helpText">{t('use_item_date_help')}</div>
+        </div>,
+        30
+      );
+    }
 
     items.add(
       'enabled',
@@ -307,6 +323,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       fullContent: this.fullContent(),
       useItemDate: this.useItemDate(),
       futureItemsOnly: this.futureItemsOnly(),
+      autoPublish: this.autoPublish(),
       initialItems: parseInt(this.initialItems(), 10) || 0,
       isEnabled: this.isEnabled(),
     };

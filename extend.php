@@ -58,6 +58,7 @@ return [
         ->default('full_content', false)
         ->default('use_item_date', false)
         ->default('future_items_only', true)
+        ->default('auto_publish', true)
         ->default('initial_items', 5)
         ->default('error_count', 0),
 
@@ -67,6 +68,7 @@ return [
     (new Extend\Settings())
         ->default('walsgit-feeder.excerpt_length', FeedProcessor::DEFAULT_EXCERPT_LENGTH)
         ->default('walsgit-feeder.max_items_per_run', FeedProcessor::DEFAULT_MAX_ITEMS_PER_RUN)
+        ->default('walsgit-feeder.first_run_max_items', FeedProcessor::DEFAULT_FIRST_RUN_MAX_ITEMS)
         ->default('walsgit-feeder.default_interval_minutes', FeedSchedule::DEFAULT_INTERVAL_MINUTES)
         ->default('walsgit-feeder.backoff_max_hours', FeedSchedule::DEFAULT_BACKOFF_MAX_HOURS)
         ->default('walsgit-feeder.disable_after_errors', FeedProcessor::DEFAULT_DISABLE_AFTER_ERRORS)

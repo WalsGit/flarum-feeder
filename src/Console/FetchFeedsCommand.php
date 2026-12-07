@@ -87,7 +87,7 @@ class FetchFeedsCommand extends Command
             $line .= match (true) {
                 $result->error !== null => "error: $result->error",
                 $result->notModified => 'not modified',
-                default => "$result->published published, $result->filtered filtered, $result->failed failed".($result->remaining > 0 ? ", $result->remaining left for the next run" : ''),
+                default => "$result->published published, $result->filtered filtered, $result->failed failed".($result->pending > 0 ? ", $result->pending pending" : '').($result->remaining > 0 ? ", $result->remaining left for the next run" : ''),
             };
 
             $result->error !== null ? $this->error($line) : $this->line($line);
