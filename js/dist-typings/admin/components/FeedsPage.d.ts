@@ -20,7 +20,7 @@ export default class FeedsPage extends ExtensionPage {
     go(tab: Tab, feed?: Feed): void;
     content(vnode: Mithril.VnodeDOM<any, this>): JSX.Element;
     tabContent(tab: Tab, vnode: Mithril.VnodeDOM<any, this>): Mithril.Children;
-    saved(feed: Feed, close: boolean): void;
+    saved(feed: Feed, close: boolean): Promise<void> | void;
     settingsContent(): Mithril.Children;
     feedsContent(): Mithril.Children;
     feedList(): Mithril.Children;
@@ -40,7 +40,7 @@ export default class FeedsPage extends ExtensionPage {
     /**
      * Runs the feed now (`fetch`), or retries its failed items (`retry-failed`), then reports what changed.
      */
-    run(feed: Feed, action: 'fetch' | 'retry-failed'): void;
+    run(feed: Feed, action: 'fetch' | 'retry-failed'): Promise<void>;
     remove(feed: Feed): void;
 }
 export {};

@@ -18,7 +18,7 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
      */
     actions(item: FeedItem): Mithril.Children;
     /**
-     * Skips one pending item: it will never be published (unless published by hand later).
+     * Skips one pending item: it is not published (unless published on its own later).
      */
     skip(item: FeedItem): void;
     /**

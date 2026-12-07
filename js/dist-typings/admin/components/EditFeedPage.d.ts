@@ -8,7 +8,8 @@ export interface IEditFeedPageAttrs extends ComponentAttrs {
     /** The feed to edit; a new one is created when missing. */
     feed?: Feed;
     /** Called with the saved feed; `close` when the admin chose "Save & close". */
-    onsave?: (feed: Feed, close: boolean) => void;
+    /** May return a promise: the save button keeps loading until it settles. */
+    onsave?: (feed: Feed, close: boolean) => unknown;
     oncancel?: () => void;
 }
 /**
