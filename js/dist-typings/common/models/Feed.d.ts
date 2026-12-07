@@ -11,6 +11,7 @@ export default class Feed extends Model {
     publisher(): string;
     isEnabled(): boolean;
     useItemDate(): boolean;
+    autoPublish(): boolean;
     futureItemsOnly(): boolean;
     initialItems(): number;
     fullContent(): boolean;
@@ -23,6 +24,7 @@ export default class Feed extends Model {
     itemCount(): number;
     failedItemCount(): number;
     publishedItemCount(): number;
+    pendingItemCount(): number;
     discussionCount(): number;
     latestItems(): false | (FeedItem | undefined)[];
     user(): false | User;

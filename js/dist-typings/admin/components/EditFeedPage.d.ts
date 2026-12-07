@@ -27,6 +27,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     fullContent: Stream<boolean>;
     useItemDate: Stream<boolean>;
     futureItemsOnly: Stream<boolean>;
+    autoPublish: Stream<boolean>;
     initialItems: Stream<string>;
     isEnabled: Stream<boolean>;
     saving: boolean;
