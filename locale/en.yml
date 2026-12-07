@@ -59,6 +59,7 @@ walsgit-feeder:
       enabled_label: Enabled
       submit_button: Save
       submit_close_button: Save & close
+      submit_fetch_button: Save & fetch items
       cancel_button: Cancel
       save_failed: The feed could not be saved.
 
@@ -73,6 +74,7 @@ walsgit-feeder:
       publish_button: Publish
       publish_all_button: "Publish all ({count} pending)"
       skip_button: Skip
+      skip_all_button: "Skip all ({count} pending)"
       empty: No item imported yet.
       item_column: Item
       status_column: Status
@@ -104,6 +106,11 @@ walsgit-feeder:
       gone_one: The item is no longer in the feed, so it could not be published.
       done_all: "{published} published, {failed} failed."
       gone_all: "{count, plural, one {# item is} other {# items are}} no longer in the feed: you can skip them."
+
+    skip_items:
+      title: Skip
+      confirmation: "Skip the {count, plural, one {pending item} other {# pending items}}? You can still publish a skipped item on its own later."
+      submit_button: Skip all
 
     delete_feed:
       title: Delete the feed

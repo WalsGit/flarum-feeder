@@ -117,15 +117,16 @@ export default class FeedsPage extends ExtensionPage {
     return this.feedsContent();
   }
 
-  saved(feed: Feed, close: boolean) {
+  saved(feed: Feed, close: boolean): Promise<void> | void {
+    // A new feed is fetched right away, then its items are shown; the fetch reports instead of "saved".
+    if (!m.route.param('feed') && feed.isEnabled()) {
+      return this.run(feed, 'fetch').finally(() => this.go('items', feed));
+    }
+
     app.alerts.show({ type: 'success' }, t('saved'));
 
-    if (close) {
-      this.go('feeds');
-    } else if (!m.route.param('feed')) {
-      // A new feed now has an ID: stay on its edit page.
-      this.go('edit', feed);
-    }
+    // A new disabled feed cannot be fetched: back to the list.
+    if (close || !m.route.param('feed')) this.go('feeds');
   }
 
   settingsContent(): Mithril.Children {
@@ -320,7 +321,7 @@ export default class FeedsPage extends ExtensionPage {
     const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount(), pending: feed.pendingItemCount() };
     this.fetching.add(feed.id()!);
 
-    app
+    return app
       .request<any>({ method: 'POST', url: `${app.forum.attribute('apiUrl')}/walsgit-feeder-feeds/${feed.id()}/${action}` })
       .then((payload) => {
         app.store.pushPayload(payload);

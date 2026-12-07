@@ -6,6 +6,7 @@ import humanTime from 'flarum/common/utils/humanTime';
 import type Feed from '../../common/models/Feed';
 import type FeedItem from '../../common/models/FeedItem';
 import PublishItemsModal from './PublishItemsModal';
+import SkipItemsModal from './SkipItemsModal';
 
 export interface IFeedItemsPageAttrs extends ComponentAttrs {
   feed: Feed;
@@ -44,14 +45,19 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
         <div className="wfd-items-header">
           <p className="helpText">{t('help')}</p>
           {feed.pendingItemCount() > 0 && (
-            <Button
-              className="Button Button--primary"
-              icon="fas fa-paper-plane"
-              disabled={!feed.isEnabled()}
-              onclick={() => app.modal.show(PublishItemsModal, { feed })}
-            >
-              {t('publish_all_button', { count: feed.pendingItemCount() })}
-            </Button>
+            <div className="wfd-items-buttons">
+              <Button className="Button" icon="fas fa-ban" disabled={this.retrying !== null} onclick={() => app.modal.show(SkipItemsModal, { feed })}>
+                {t('skip_all_button', { count: feed.pendingItemCount() })}
+              </Button>
+              <Button
+                className="Button Button--primary"
+                icon="fas fa-paper-plane"
+                disabled={!feed.isEnabled() || this.retrying !== null}
+                onclick={() => app.modal.show(PublishItemsModal, { feed })}
+              >
+                {t('publish_all_button', { count: feed.pendingItemCount() })}
+              </Button>
+            </div>
           )}
         </div>
         {!items.length ? (
@@ -155,7 +161,7 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
   }
 
   /**
-   * Skips one pending item: it will never be published (unless published by hand later).
+   * Skips one pending item: it is not published (unless published on its own later).
    */
   skip(item: FeedItem) {
     const feed = this.attrs.feed;

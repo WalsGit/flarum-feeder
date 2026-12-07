@@ -21,7 +21,8 @@ export interface IEditFeedPageAttrs extends ComponentAttrs {
   /** The feed to edit; a new one is created when missing. */
   feed?: Feed;
   /** Called with the saved feed; `close` when the admin chose "Save & close". */
-  onsave?: (feed: Feed, close: boolean) => void;
+  /** May return a promise: the save button keeps loading until it settles. */
+  onsave?: (feed: Feed, close: boolean) => unknown;
   oncancel?: () => void;
 }
 
@@ -257,12 +258,21 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     items.add(
       'submit',
       <div className="Form-group Form-controls">
-        <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, true)}>
-          {t('submit_close_button')}
-        </Button>
-        <Button className="Button Button--primary" disabled={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
-          {t('submit_button')}
-        </Button>
+        {this.feed.exists ? (
+          [
+            <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, true)}>
+              {t('submit_close_button')}
+            </Button>,
+            <Button className="Button Button--primary" disabled={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
+              {t('submit_button')}
+            </Button>,
+          ]
+        ) : (
+          // A new feed is fetched right away (see FeedsPage.saved).
+          <Button className="Button Button--primary" loading={this.saving} onclick={(e: MouseEvent) => this.submit(e, false)}>
+            {t('submit_fetch_button')}
+          </Button>
+        )}
         <Button className="Button" onclick={() => this.attrs.oncancel?.()}>
           {t('cancel_button')}
         </Button>
@@ -363,7 +373,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
 
     this.feed
       .save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) })
-      .then(() => this.attrs.onsave?.(this.feed, close))
+      // A new feed comes back as another instance (the one now in the store, with its ID).
+      .then((feed) => this.attrs.onsave?.(feed, close))
       .catch(() => {})
       .finally(() => {
         this.saving = false;

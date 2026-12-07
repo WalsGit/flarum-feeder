@@ -59,6 +59,7 @@ walsgit-feeder:
       enabled_label: Activé
       submit_button: Enregistrer
       submit_close_button: Enregistrer et fermer
+      submit_fetch_button: Enregistrer et récupérer les articles
       cancel_button: Annuler
       save_failed: Le flux n'a pas pu être enregistré.
 
@@ -73,6 +74,7 @@ walsgit-feeder:
       publish_button: Publier
       publish_all_button: "Tout publier ({count} en attente)"
       skip_button: Ignorer
+      skip_all_button: "Tout ignorer ({count} en attente)"
       empty: Aucun article importé pour le moment.
       item_column: Article
       status_column: État
@@ -104,6 +106,11 @@ walsgit-feeder:
       gone_one: L'article n'est plus dans le flux, il n'a donc pas pu être publié.
       done_all: "{published} publié(s), {failed} en échec."
       gone_all: "{count, plural, one {# article n'est} other {# articles ne sont}} plus dans le flux : vous pouvez les ignorer."
+
+    skip_items:
+      title: Ignorer
+      confirmation: "Ignorer {count, plural, one {l'article en attente} other {les # articles en attente}} ? Vous pourrez encore publier un article ignoré individuellement plus tard."
+      submit_button: Tout ignorer
 
     delete_feed:
       title: Supprimer le flux

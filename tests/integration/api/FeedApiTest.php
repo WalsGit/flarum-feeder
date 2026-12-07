@@ -240,6 +240,22 @@ class FeedApiTest extends TestCase
         $this->assertSame(FeedItem::STATUS_SKIPPED, FeedItem::query()->find($first)?->status);
     }
 
+    public function test_all_pending_items_can_be_skipped(): void
+    {
+        $this->prepareDatabase([
+            FeedItem::class => [
+                ['id' => 1, 'feed_id' => 1, 'guid_hash' => str_repeat('a', 64), 'guid' => 'a', 'status' => 'pending'],
+                ['id' => 2, 'feed_id' => 1, 'guid_hash' => str_repeat('b', 64), 'guid' => 'b', 'status' => 'pending'],
+                ['id' => 3, 'feed_id' => 1, 'guid_hash' => str_repeat('c', 64), 'guid' => 'c', 'status' => 'failed'],
+            ],
+        ]);
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/skip-pending', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(['skipped', 'skipped', 'failed'], FeedItem::query()->orderBy('id')->pluck('status')->all());
+    }
+
     public function test_fetch_now_runs_the_feed(): void
     {
         $this->app();
