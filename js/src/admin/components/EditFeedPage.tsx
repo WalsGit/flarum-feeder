@@ -96,7 +96,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   }
 
   /**
-   * A reactive object for one namespace of the feed's `settings` column.
+   * A reactive object for one namespace of the feed's `settings` column. Replaced after
+   * a successful save: call this on every render, do not keep the reference.
    */
   settings(namespace: string): Record<string, unknown> {
     if (!this.settingsState[namespace]) {
@@ -373,8 +374,14 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
 
     this.feed
       .save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) })
-      // A new feed comes back as another instance (the one now in the store, with its ID).
-      .then((feed) => this.attrs.onsave?.(feed, close))
+      .then((feed) => {
+        // A new feed comes back as another instance (the one now in the store, with its ID).
+        this.feed = feed;
+        // The server may have changed the settings: settings() copies them again.
+        this.settingsState = {};
+
+        return this.attrs.onsave?.(feed, close);
+      })
       .catch(() => {})
       .finally(() => {
         this.saving = false;
