@@ -176,7 +176,8 @@ class ContentConverter
         $text = $this->neutralizeMentions($text);
 
         // Block syntax only matters at the start of the text (headings, lists, quotes are escaped above).
-        return (string) preg_replace('/^(\s*)(#|\+|-|\d+\.)/', '$1\\\\$2', $text);
+        // In "10." the dot is escaped: a backslash before a digit would be shown.
+        return (string) preg_replace('/^\s*(?:\K[#+-]|\d+\K\.)/', '\\\\$0', $text);
     }
 
     /**
