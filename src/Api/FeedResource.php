@@ -24,6 +24,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Tobyz\JsonApiServer\Context;
+use Walsgit\Feeder\Event\FeedSaving;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
@@ -344,6 +345,13 @@ class FeedResource extends AbstractDatabaseResource
     {
         // A new feed is fetched by the next scheduler run.
         $model->next_fetch_at = null;
+
+        return $model;
+    }
+
+    public function saving(object $model, Context $context): ?object
+    {
+        $this->events->dispatch(new FeedSaving($model, $context->getActor()));
 
         return $model;
     }
