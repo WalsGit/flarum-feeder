@@ -13,6 +13,7 @@ namespace Walsgit\Feeder\Content;
 
 use DOMDocument;
 use DOMElement;
+use DOMText;
 use DOMXPath;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
@@ -39,8 +40,29 @@ class ContentConverter
         'base', 'head', 'title', 'audio', 'video', 'canvas', 'dialog',
     ];
 
-    /** Private-use character standing for "@" in text during the HTML → Markdown conversion. */
-    private const AT_PLACEHOLDER = "\u{E000}";
+    /**
+     * Private-use characters standing for special characters of the text during the HTML → Markdown
+     * conversion (the library turns them into entities, which Flarum shows as they are).
+     * restore() puts the characters back, escaped.
+     */
+    private const PLACEHOLDERS = [
+        '@' => "\u{E000}",
+        '<' => "\u{E001}",
+        '>' => "\u{E002}",
+        '&' => "\u{E003}",
+        '`' => "\u{E004}",
+        '|' => "\u{E005}",
+        '"' => "\u{E006}",
+        // Subscript and superscript in Flarum: "~" could even swallow the code block that follows.
+        '~' => "\u{E008}",
+        '^' => "\u{E009}",
+    ];
+
+    /** Stands for "@" in code, where a backslash would be shown. */
+    private const CODE_AT_PLACEHOLDER = "\u{E007}";
+
+    /** An http(s) address in text: parentheses only in pairs, no final punctuation. */
+    private const URL_PATTERN = 'https?://(?=[\pL\pN])(?:[^\s<>"\'`{}|\\\\^\[\]()…]|\([^\s<>"\'`{}|\\\\^\[\]()…]*\))+(?<![.,;:!?])';
 
     /** The only attributes kept; everything else (on*, style, class...) is dropped. */
     private const KEPT_ATTRIBUTES = ['href', 'src', 'alt', 'title'];
@@ -64,19 +86,44 @@ class ContentConverter
             'strip_placeholder_links' => true,
             'header_style' => 'atx',
             'hard_break' => true,
+            // Always [text](url): an "@" in <url> could be read as a mention.
+            'use_autolinks' => false,
         ]);
 
-        // "@" were replaced by a placeholder in text and attributes (see sanitize()), so the
-        // escaping below never touches link destinations and cannot be undone by the converter.
-        // The backslashes the converter left before each placeholder are counted: the "@" must
-        // end up after an odd number of them (escaped), whatever context it came from.
+        $markdown = trim($converter->convert($clean));
+
+        // Cut first: restore() must see whether a code block is still closed.
+        if (mb_strlen($markdown) > self::MAX_MARKDOWN_LENGTH) {
+            $markdown = mb_substr($markdown, 0, self::MAX_MARKDOWN_LENGTH).'…';
+        }
+
+        return $this->restore($markdown);
+    }
+
+    /**
+     * Puts the characters replaced by placeholders back: as they are in code, escaped elsewhere.
+     *
+     * Every backtick still in $markdown delimits code (see markText()). An "@" that is not
+     * strictly between two of them is escaped: it could be read as a mention.
+     */
+    private function restore(string $markdown): string
+    {
         $markdown = (string) preg_replace_callback(
-            '/(\\\\*)\x{E000}/u',
-            fn (array $m) => $m[1].(strlen($m[1]) % 2 === 0 ? '\\' : '').'@',
-            trim($converter->convert($clean))
+            '/^```\n[^`]*\n```$|(?<!`)`[^`\n]+`(?!`)/m',
+            fn (array $m) => str_replace(self::CODE_AT_PLACEHOLDER, '@', $m[0]),
+            $markdown
         );
 
-        return mb_strlen($markdown) > self::MAX_MARKDOWN_LENGTH ? mb_substr($markdown, 0, self::MAX_MARKDOWN_LENGTH).'…' : $markdown;
+        // The backslashes the converter left before each placeholder are counted: the character must
+        // end up after an odd number of them (escaped), whatever context it came from.
+        $characters = array_flip(self::PLACEHOLDERS) + [self::CODE_AT_PLACEHOLDER => '@'];
+
+        return (string) preg_replace_callback(
+            '/(\\\\*)([\x{E000}-\x{E009}])/u',
+            // "&" needs no escaping in Flarum's Markdown: a backslash would be shown.
+            fn (array $m) => $m[1].($characters[$m[2]] !== '&' && strlen($m[1]) % 2 === 0 ? '\\' : '').$characters[$m[2]],
+            $markdown
+        );
     }
 
     /**
@@ -110,7 +157,14 @@ class ContentConverter
             $text = rtrim($cut, " \t\n\r\0\x0B.,;:!?-").'…';
         }
 
-        return $this->escapeMarkdown($text);
+        // Addresses become links: escaping them as text would break them.
+        $parts = $this->splitAddresses($text);
+
+        foreach ($parts as $i => $part) {
+            $parts[$i] = $i % 2 === 1 ? $this->link($part, $part) ?? $this->escapeMarkdown($part) : $this->escapeMarkdown($part);
+        }
+
+        return rtrim(implode('', $parts));
     }
 
     /**
@@ -118,7 +172,7 @@ class ContentConverter
      */
     public function escapeMarkdown(string $text): string
     {
-        $text = (string) preg_replace('/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text);
+        $text = (string) preg_replace('/([\\\\`*_\[\]<>~^|])/', '\\\\$1', $text);
         $text = $this->neutralizeMentions($text);
 
         // Block syntax only matters at the start of the text (headings, lists, quotes are escaped above).
@@ -167,7 +221,9 @@ class ContentConverter
 
     public function link(string $text, ?string $url): ?string
     {
-        if ($url === null || ! preg_match('#^https?://#i', $url)) {
+        $url = $url === null ? null : $this->safeUrl($url, null);
+
+        if ($url === null) {
             return null;
         }
 
@@ -176,9 +232,9 @@ class ContentConverter
         return '['.$this->escapeMarkdown($text).']('.$url.')';
     }
 
-    private function sanitize(string $html, ?string $baseUrl, bool $markMentions = false): string
+    private function sanitize(string $html, ?string $baseUrl, bool $forMarkdown = false): string
     {
-        $html = str_replace(self::AT_PLACEHOLDER, '', mb_strcut($html, 0, self::MAX_HTML_BYTES, 'UTF-8'));
+        $html = mb_strcut($html, 0, self::MAX_HTML_BYTES, 'UTF-8');
 
         if (trim($html) === '') {
             return '';
@@ -227,14 +283,10 @@ class ContentConverter
             }
         }
 
-        if ($markMentions) {
-            foreach (iterator_to_array($xpath->query('.//text()', $root) ?: []) as $textNode) {
-                $textNode->nodeValue = $this->markAts((string) $textNode->nodeValue);
-            }
-
-            foreach (iterator_to_array($xpath->query('.//@alt | .//@title', $root) ?: []) as $attribute) {
-                $attribute->nodeValue = $this->markAts((string) $attribute->nodeValue);
-            }
+        if ($forMarkdown) {
+            $this->flattenCode($xpath, $root);
+            $this->linkAddresses($dom, $xpath, $root);
+            $this->markText($xpath, $root);
         }
 
         $out = '';
@@ -247,11 +299,99 @@ class ContentConverter
     }
 
     /**
+     * Keeps only the text of code blocks: the library would show the tags inside them
+     * (syntax highlighting...), attributes included.
+     */
+    private function flattenCode(DOMXPath $xpath, DOMElement $root): void
+    {
+        foreach (iterator_to_array($xpath->query('.//br[ancestor::pre]', $root) ?: []) as $br) {
+            $br->parentNode?->replaceChild(new DOMText("\n"), $br);
+        }
+
+        foreach (iterator_to_array($xpath->query('.//pre[not(ancestor::pre or ancestor::code)] | .//code[not(ancestor::pre or ancestor::code)]', $root) ?: []) as $code) {
+            $code->textContent = $code->textContent;
+        }
+    }
+
+    /**
+     * Splits a text around its http(s) addresses: the odd entries are the addresses.
+     * An address cut by "…" leads nowhere: it stays text.
+     * At most 499 are linked: thousands of links in one text are very slow to convert.
+     *
+     * @return list<string>
+     */
+    private function splitAddresses(string $text): array
+    {
+        $parts = preg_split('~((?>'.self::URL_PATTERN.')(?!\S{0,100}…))~iu', $text, 500, PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
+
+        foreach ($parts as $i => $part) {
+            // "http://" left in the text would become a link running into what follows, a space stops it.
+            if ($i % 2 === 0 && preg_match('~://\S*$~D', $part)) {
+                $parts[$i] .= ' ';
+            }
+        }
+
+        return $parts;
+    }
+
+    /**
+     * Makes links of the addresses written as plain text: escaping them as text would break them.
+     */
+    private function linkAddresses(DOMDocument $dom, DOMXPath $xpath, DOMElement $root): void
+    {
+        foreach (iterator_to_array($xpath->query('.//text()[contains(., "://") and not(ancestor::a or ancestor::code or ancestor::pre)]', $root) ?: []) as $node) {
+            $parts = $this->splitAddresses((string) $node->nodeValue);
+
+            if ($parts === [$node->nodeValue]) {
+                continue;
+            }
+
+            foreach ($parts as $i => $part) {
+                $new = $dom->createTextNode($part);
+
+                if ($i % 2 === 1 && ($url = $this->safeUrl($part, null)) !== null) {
+                    $link = $dom->createElement('a');
+                    $link->setAttribute('href', $url);
+                    $link->appendChild($new);
+                    $new = $link;
+                }
+
+                $node->parentNode?->insertBefore($new, $node);
+            }
+
+            $node->parentNode?->removeChild($node);
+        }
+    }
+
+    /**
+     * Replaces the special characters of the text by placeholders (see PLACEHOLDERS).
+     */
+    private function markText(DOMXPath $xpath, DOMElement $root): void
+    {
+        $isCode = 'ancestor::code or ancestor::pre';
+        // restore() relies on backticks to find code: code that holds some gets no special treatment.
+        $hasBackticks = $xpath->evaluate("count(.//text()[($isCode) and contains(., '`')])", $root) > 0;
+
+        foreach (iterator_to_array($xpath->query(".//text()[$isCode]", $root) ?: []) as $node) {
+            $node->nodeValue = $this->markAts((string) $node->nodeValue, $hasBackticks ? self::PLACEHOLDERS['@'] : self::CODE_AT_PLACEHOLDER);
+        }
+
+        foreach (iterator_to_array($xpath->query(".//text()[not($isCode)] | .//@alt | .//@title", $root) ?: []) as $node) {
+            // Quotes only matter in attributes: [text](url "title"). The "@" that remain belong to email addresses.
+            $keep = ['@' => '@'] + ($node instanceof DOMText ? ['"' => '"'] : []);
+            $node->nodeValue = strtr($this->markAts((string) $node->nodeValue, self::PLACEHOLDERS['@']), $keep + self::PLACEHOLDERS);
+        }
+    }
+
+    /**
      * Replaces each "@" that could start a mention (not right after a letter or digit).
      */
-    private function markAts(string $text): string
+    private function markAts(string $text, string $placeholder): string
     {
-        return (string) preg_replace('/(?<![A-Za-z0-9_])@/', self::AT_PLACEHOLDER, $text);
+        // A placeholder already in the feed could bring back any character.
+        $text = (string) preg_replace('/[\x{E000}-\x{E009}]/u', '', $text);
+
+        return (string) preg_replace('/(?<![A-Za-z0-9_])@/', $placeholder, $text);
     }
 
     private function safeUrl(string $url, ?string $baseUrl): ?string
@@ -272,6 +412,14 @@ class ContentConverter
             return null;
         }
 
-        return in_array(strtolower($uri->getScheme()), ['http', 'https'], true) && $uri->getHost() !== '' ? (string) $uri : null;
+        // Flarum refuses a percent-encoded host and shows the link as text: "é.com" needs its ASCII form.
+        $host = rawurldecode($uri->getHost());
+        $host = preg_match('/^[\x21-\x7E]*$/D', $host) ? $host : (string) idn_to_ascii($host);
+
+        if (! in_array(strtolower($uri->getScheme()), ['http', 'https'], true) || ! preg_match('/^[a-z0-9._-]+$/iD', $host)) {
+            return null;
+        }
+
+        return (string) $uri->withHost($host);
     }
 }

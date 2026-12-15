@@ -81,8 +81,8 @@ Use it whenever you turn feed HTML into post content. Dangerous elements (`scrip
 
 - `toMarkdown(string $html, ?string $baseUrl = null): string`: sanitized Markdown, capped at 50,000 characters.
 - `toPlainText(string $html): string`: one line of plain text.
-- `excerpt(string $html, int $length): string`: plain text cut at a word boundary, escaped for Markdown.
-- `escapeMarkdown(string $text): string`, `link(string $text, ?string $url): ?string` and `image(string $alt, ?string $url): ?string` (null unless http/https).
+- `excerpt(string $html, int $length): string`: plain text cut at a word boundary, escaped for Markdown. `http(s)` addresses in it become links, so the Markdown can be longer than `$length`.
+- `escapeMarkdown(string $text): string`, `link(string $text, ?string $url): ?string` and `image(string $alt, ?string $url): ?string` (null unless http/https). `link()` also returns null when the host name is invalid, and writes accented host names in their `xn--` form.
 
 ## Models
 
