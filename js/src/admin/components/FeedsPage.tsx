@@ -113,7 +113,13 @@ export default class FeedsPage extends ExtensionPage {
       return tab === 'edit' ? (
         <EditFeedPage key={feedId} feed={feed} onsave={(feed: Feed, close: boolean) => this.saved(feed, close)} oncancel={() => this.go('feeds')} />
       ) : (
-        <FeedItemsPage feed={feed} onback={() => this.go('feeds')} />
+        <FeedItemsPage
+          feed={feed}
+          onback={() => this.go('feeds')}
+          onfetch={() =>
+            this.run(feed, 'fetch').then(() => app.store.find('walsgit-feeder-feeds', feedId, { include: 'user,latestItems.discussion' }))
+          }
+        />
       );
     }
 
