@@ -13,6 +13,7 @@ namespace Walsgit\Feeder\Tests\integration\api;
 
 use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
+use Flarum\Post\Post;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
@@ -220,6 +221,52 @@ class FeedApiTest extends TestCase
         $this->assertSame(204, $response->getStatusCode(), (string) $response->getBody());
         $this->assertNull(Feed::query()->find(1));
         $this->assertSame(0, Discussion::query()->count());
+    }
+
+    public function test_only_the_discussions_created_by_the_feed_are_counted_and_deleted(): void
+    {
+        $post = fn (int $id, int $discussionId, int $number, int $userId) => [
+            'id' => $id, 'discussion_id' => $discussionId, 'number' => $number, 'user_id' => $userId, 'type' => 'comment', 'content' => '<t><p>Text</p></t>', 'created_at' => Carbon::now(),
+        ];
+        $item = fn (int $id, int $discussionId, int $postId) => [
+            'id' => $id, 'feed_id' => 1, 'guid_hash' => str_repeat((string) $id, 64), 'guid' => "item-$id", 'status' => 'published', 'discussion_id' => $discussionId, 'post_id' => $postId,
+        ];
+
+        $this->prepareDatabase([
+            Discussion::class => [
+                ['id' => 1, 'title' => 'Created by the feed', 'user_id' => 2, 'first_post_id' => 1, 'comment_count' => 2, 'created_at' => Carbon::now()],
+                ['id' => 2, 'title' => 'Created by a member', 'user_id' => 2, 'first_post_id' => 3, 'comment_count' => 3, 'created_at' => Carbon::now()],
+            ],
+            Post::class => [
+                $post(1, 1, 1, 2),
+                $post(2, 1, 2, 1),
+                $post(3, 2, 1, 2),
+                $post(4, 2, 2, 1), // The feed's reply.
+                $post(5, 2, 3, 2),
+            ],
+            FeedItem::class => [
+                $item(1, 1, 1),
+                $item(2, 1, 1), // Two items in one post: still one discussion.
+                $item(3, 2, 4),
+            ],
+        ]);
+
+        $attributes = function (string $path): array {
+            $data = json_decode((string) $this->send($this->request('GET', $path, ['authenticatedAs' => 1]))->getBody(), true)['data'];
+
+            return ($data[0] ?? $data)['attributes'];
+        };
+        $this->assertSame(1, $attributes('/api/walsgit-feeder-feeds')['discussionCount']);
+        $this->assertSame(1, $attributes('/api/walsgit-feeder-feeds/1')['discussionCount']);
+
+        $request = $this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1])->withQueryParams(['deleteDiscussions' => '1']);
+        $response = $this->send($request);
+
+        $this->assertSame(204, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertNull(Feed::query()->find(1));
+        $this->assertNull(Discussion::query()->find(1));
+        $this->assertSame(3, Discussion::query()->find(2)?->first_post_id);
+        $this->assertSame([3, 4, 5], Post::query()->orderBy('id')->pluck('id')->all());
     }
 
     public function test_pending_items_can_be_skipped_or_published(): void

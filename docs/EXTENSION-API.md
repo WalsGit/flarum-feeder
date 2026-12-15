@@ -93,7 +93,7 @@ Events and publishers receive these Eloquent models. Read them freely; write onl
 
 ### `Feed` (draft)
 
-Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them) and `currentItems()` (without the hidden ones, see `gone_at`).
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them), `currentItems()` (without the hidden ones, see `gone_at`) and `createdDiscussions()` (the discussions whose first post is an item's post; one row per item, so use distinct IDs).
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
@@ -183,7 +183,14 @@ interface Publisher
 }
 ```
 
-`Publisher\PublishResult` carries `?int $discussionId` and `?int $postId`. Throw `Publisher\PublishException` (any exception works; this one is meant for readable messages).
+`Publisher\PublishResult` carries `?int $discussionId` and `?int $postId`, stored on the item. Return both:
+
+- `discussionId`: the discussion the item was published in.
+- `postId`: the post the publisher created for this item. That is the first post for a new discussion, and the **reply** for an existing one, never that discussion's own first post.
+
+They tell which discussions the feed created: those whose first post is `postId` are counted in `discussionCount` and deleted with the feed when the admin asks for it. Without `postId`, the discussion is neither counted nor deleted.
+
+Throw `Publisher\PublishException` (any exception works; this one is meant for readable messages).
 
 Publishers must create content through Flarum's internal API (`Flarum\Api\JsonApi`), as the given actor, never by direct database writes.
 
@@ -228,13 +235,13 @@ The `settings` attribute is exposed on the feed API resource, which is admin-onl
 
 JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint:
 
-- `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed).
+- `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, with all their replies, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed). A discussion is created by the feed when its first post is the post of one of the feed's items (`discussions.first_post_id` = the item's `post_id`, see `PublishResult`). Discussions where the feed only replied are always kept, with the feed's replies.
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
 - `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status and are hidden (`run.gone` tells how many). 422 if the feed cannot be read or is disabled.
 - `POST /{id}/skip-pending`: marks the feed's pending items `skipped`, or only `?itemId=ID` (422 if it is not a pending item of this feed). A skipped item is only published if an admin publishes it on its own.
 - Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `autoPublish`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
-- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist), `createdAt`, `run` (what the run just did: `published`, `pending`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
+- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist, same rule as `DELETE`: each one counted once, those where the feed only replied left out), `createdAt`, `run` (what the run just did: `published`, `pending`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items that are not hidden, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
 ## Admin feed form (ItemList)
