@@ -10,7 +10,6 @@ import Switch from 'flarum/common/components/Switch';
 import type User from 'flarum/common/models/User';
 import ItemList from 'flarum/common/utils/ItemList';
 import Stream from 'flarum/common/utils/Stream';
-import extractText from 'flarum/common/utils/extractText';
 import FormGroup from 'flarum/common/components/FormGroup';
 import type Mithril from 'mithril';
 import type Feed from '../../common/models/Feed';
@@ -49,7 +48,6 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
   isEnabled!: Stream<boolean>;
 
   saving = false;
-  error: Mithril.Children = null;
 
   /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
   protected settingsState: Record<string, Record<string, unknown>> = {};
@@ -82,11 +80,6 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
           {app.translator.trans('walsgit-feeder.admin.feeds.back_button')}
         </Button>
         <h3>{this.feed.exists ? t('edit_title') : t('create_title')}</h3>
-        {this.error && (
-          <Alert type="error" dismissible={false}>
-            {this.error}
-          </Alert>
-        )}
         {/* Flarum's Form is a <div>: the <form> makes the submit button submit. */}
         <form onsubmit={this.onsubmit.bind(this)}>
           <Form>{this.fields().toArray()}</Form>
@@ -370,10 +363,9 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     const user = this.author() || ({ data: null } as any);
 
     this.saving = true;
-    this.error = null;
 
     this.feed
-      .save({ ...this.data(), relationships: { user } }, { errorHandler: this.onerror.bind(this) })
+      .save({ ...this.data(), relationships: { user } })
       .then((feed) => {
         // A new feed comes back as another instance (the one now in the store, with its ID).
         this.feed = feed;
@@ -382,16 +374,11 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
 
         return this.attrs.onsave?.(feed, close);
       })
+      // Flarum already shows the error in an alert.
       .catch(() => {})
       .finally(() => {
         this.saving = false;
         m.redraw();
       });
-  }
-
-  onerror(error: any) {
-    const errors = error?.response?.errors || [];
-    this.error = errors.map((e: any) => e.detail).join(' ') || extractText(t('save_failed'));
-    throw error;
   }
 }
