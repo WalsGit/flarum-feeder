@@ -19,7 +19,7 @@ For each feed run:
 ```
 fetch (conditional GET) → parse → normalize to FeedItemData
   → skip known guid_hash
-  → first run only: keep the newest first_run_max_items; automatic feeds store the older ones as skipped (no events)
+  → first run only: keep the newest first_run_max_items (automatic feeds: at most initial_items of them); store the older ones as skipped (no events)
   → FeedItemFetched
   → FeedItemFiltering          (cancellable)
   → store feed item (status pending, or filtered if cancelled)
@@ -33,9 +33,9 @@ fetch (conditional GET) → parse → normalize to FeedItemData
 
 Only the first 500 entries of the document are read, at every run (feeds list the newest first): the others never reach the pipeline. A document that still holds more than 30,000 XML elements is refused (run error).
 
-A feed's first run is the one with no item stored yet. Only its newest `walsgit-feeder.first_run_max_items` entries (default `50`) are read; older ones are never stored. An automatic feed then publishes none of the items already in the feed when `future_items_only` is on (the default), else only the newest `initial_items`; the others are stored with status `skipped` and never reach the events.
+A feed's first run is the one with no item stored yet. Only its newest `walsgit-feeder.first_run_max_items` entries (default `50`) are kept. Of these, an automatic feed publishes none when `future_items_only` is on (the default), else only the newest `initial_items`. All the others are stored with status `skipped` and never reach the events, so later runs do not take them for new items.
 
-A feed with `auto_publish` off (manual publishing) stores its new items as `pending` and goes no further. An admin later publishes them (`publish-pending`, see the admin API): the feed is read again, and each pending item still in it goes through the rest of the pipeline, from `build PublishPayload`, inside that admin request. `FeedItemFiltering` is dispatched again first, with the item's current content (the source may have changed it since): a cancelled item is stored as `filtered` and not published. `FeedItemFetched` is not dispatched again. A manual feed's first run keeps every item read as `pending` (`future_items_only` and `initial_items` do not apply). The admin picks the date for each publication (now, or the item's date), whatever `use_item_date` says. A pending item no longer in the feed stays pending; an admin may skip it (status `skipped`), and still publish a skipped item later.
+A feed with `auto_publish` off (manual publishing) stores its new items as `pending` and goes no further. An admin later publishes them (`publish-pending`, see the admin API): the feed is read again, and each pending item still in it goes through the rest of the pipeline, from `build PublishPayload`, inside that admin request. `FeedItemFiltering` is dispatched again first, with the item's current content (the source may have changed it since): a cancelled item is stored as `filtered` and not published. `FeedItemFetched` is not dispatched again. A manual feed's first run stores the items it keeps as `pending` (`future_items_only` and `initial_items` do not apply). The admin picks the date for each publication (now, or the item's date), whatever `use_item_date` says. A pending item no longer in the feed stays pending; an admin may skip it (status `skipped`), and still publish a skipped item later.
 
 Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Any other unexpected error ends the run and is recorded on the feed. Keep listeners fast and side-effect free until `ItemPublished`.
 
@@ -155,7 +155,7 @@ Fired after a successful publication and after the item row was updated.
 
 - Flarum setting `walsgit-feeder.excerpt_length` (default `500`): excerpt length in characters.
 - Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later). Manual feeds are not limited (they only store items).
-- Flarum setting `walsgit-feeder.first_run_max_items` (default `50`): entries read at a feed's first run, newest first.
+- Flarum setting `walsgit-feeder.first_run_max_items` (default `50`): entries kept at a feed's first run, newest first; older ones are stored as `skipped`.
 - Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
 - Flarum setting `walsgit-feeder.backoff_max_hours` (default `24`, `0` = no backoff): after a failed run, the next one waits the feed's interval × 2^(`error_count` − 1), capped at this delay (never less than the interval). A successful run resets `error_count` and the normal interval.
 - Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, no author at all), not failed items.

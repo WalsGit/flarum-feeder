@@ -416,14 +416,28 @@ class FeedProcessorTest extends TestCase
         $this->assertSame(0, FeedItem::query()->where('status', FeedItem::STATUS_SKIPPED)->count());
     }
 
-    public function test_the_first_run_reads_only_the_newest_items(): void
+    public function test_the_first_run_keeps_only_the_newest_items(): void
     {
         $this->setting('walsgit-feeder.first_run_max_items', '2');
 
         $this->processor([$this->rss()])->process($this->feed(['auto_publish' => false]));
 
-        $this->assertSame(2, FeedItem::query()->count());
-        $this->assertNotNull(FeedItem::query()->where('guid', 'urn:example:1')->first(), 'The dated item is the newest.');
+        $this->assertSame(2, FeedItem::query()->where('status', FeedItem::STATUS_PENDING)->count());
+        $this->assertSame(1, FeedItem::query()->where('status', FeedItem::STATUS_SKIPPED)->count());
+        $this->assertSame(FeedItem::STATUS_PENDING, FeedItem::query()->where('guid', 'urn:example:1')->value('status'), 'The dated item is the newest.');
+    }
+
+    public function test_items_left_out_of_the_first_run_are_not_imported_later(): void
+    {
+        $this->setting('walsgit-feeder.first_run_max_items', '2');
+        $feed = $this->feed();
+
+        $this->assertSame(2, $this->processor([$this->rss()])->process($feed)->published);
+
+        $again = $this->processor([$this->rss()])->process($feed, true);
+
+        $this->assertSame(0, $again->published);
+        $this->assertSame(2, Discussion::query()->count());
     }
 
     public function test_a_skipped_item_can_be_published_with_its_own_date(): void

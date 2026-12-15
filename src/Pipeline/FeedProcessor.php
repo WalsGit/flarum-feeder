@@ -98,14 +98,7 @@ class FeedProcessor
             $new = $this->newItems($feed, $items);
 
             if ($firstRun) {
-                // Big feeds hold hundreds of entries: only the newest ones are read (the rest are never stored).
-                $cap = (int) $this->settings->get('walsgit-feeder.first_run_max_items', self::DEFAULT_FIRST_RUN_MAX_ITEMS);
-                $new = array_slice($new, -($cap > 0 ? $cap : self::DEFAULT_FIRST_RUN_MAX_ITEMS));
-
-                // Manual feeds keep every item pending: the admin chooses what to publish.
-                if ($feed->auto_publish) {
-                    $new = $this->skipOldItems($feed, $new);
-                }
+                $new = $this->skipOldItems($feed, $new);
             }
 
             $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
@@ -175,18 +168,26 @@ class FeedProcessor
     }
 
     /**
-     * First run only: stores the items already in the feed as `skipped`, except the newest
-     * `initial_items` when the feed does not publish future items only.
+     * First run only: keeps the newest `first_run_max_items`, and for an automatic feed at most
+     * `initial_items` of them (none when it publishes future items only). The others are stored as
+     * `skipped`: left out of the table, the next run would take them for new items.
      *
      * shortcut: "first run" = no item stored yet, so a feed empty at its first run treats its first items as old; add a flag on the feed if that matters.
      *
      * @param list<FeedItemData> $new oldest first
      *
-     * @return list<FeedItemData> the items to publish
+     * @return list<FeedItemData> the items to import
      */
     private function skipOldItems(Feed $feed, array $new): array
     {
-        $keep = $feed->future_items_only ? 0 : max(0, $feed->initial_items);
+        $cap = (int) $this->settings->get('walsgit-feeder.first_run_max_items', self::DEFAULT_FIRST_RUN_MAX_ITEMS);
+        $keep = $cap > 0 ? $cap : self::DEFAULT_FIRST_RUN_MAX_ITEMS;
+
+        // Manual feeds keep them all pending: the admin chooses what to publish.
+        if ($feed->auto_publish) {
+            $keep = $feed->future_items_only ? 0 : min($keep, max(0, $feed->initial_items));
+        }
+
         $skipped = array_slice($new, 0, max(0, count($new) - $keep));
 
         foreach ($skipped as $item) {
