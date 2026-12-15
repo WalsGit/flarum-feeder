@@ -262,6 +262,30 @@ class FeedApiTest extends TestCase
         $this->assertSame(['skipped', 'skipped', 'failed'], FeedItem::query()->orderBy('id')->pluck('status')->all());
     }
 
+    public function test_items_gone_from_the_feed_are_left_out(): void
+    {
+        $gone = ['feed_id' => 1, 'gone_at' => Carbon::now()];
+        $this->prepareDatabase([
+            FeedItem::class => [
+                ['id' => 1, 'guid_hash' => str_repeat('a', 64), 'guid' => 'a', 'status' => 'pending'] + $gone,
+                ['id' => 2, 'guid_hash' => str_repeat('b', 64), 'guid' => 'b', 'status' => 'failed'] + $gone,
+                ['id' => 3, 'guid_hash' => str_repeat('c', 64), 'guid' => 'c', 'status' => 'pending', 'feed_id' => 1, 'gone_at' => null],
+            ],
+        ]);
+
+        $response = $this->send($this->request('GET', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 1])->withQueryParams(['include' => 'latestItems']));
+        $data = json_decode((string) $response->getBody(), true)['data'];
+
+        $this->assertSame(1, $data['attributes']['itemCount']);
+        $this->assertSame(1, $data['attributes']['pendingItemCount']);
+        $this->assertSame(0, $data['attributes']['failedItemCount']);
+        $this->assertSame(['3'], array_column($data['relationships']['latestItems']['data'], 'id'));
+        $this->assertNull($data['attributes']['run']);
+
+        $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/skip-pending', ['authenticatedAs' => 1]));
+        $this->assertSame(['pending', 'failed', 'skipped'], FeedItem::query()->orderBy('id')->pluck('status')->all());
+    }
+
     public function test_fetch_now_runs_the_feed(): void
     {
         $this->app();
@@ -274,7 +298,9 @@ class FeedApiTest extends TestCase
 
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         $this->assertSame(3, FeedItem::query()->where('feed_id', 1)->where('status', 'published')->count(), (string) Feed::query()->find(1)?->last_error.' '.FeedItem::query()->value('error'));
-        $this->assertSame(3, json_decode((string) $response->getBody(), true)['data']['attributes']['itemCount']);
+        $attributes = json_decode((string) $response->getBody(), true)['data']['attributes'];
+        $this->assertSame(3, $attributes['itemCount']);
+        $this->assertSame(['published' => 3, 'pending' => 0, 'failed' => 0, 'filtered' => 0, 'gone' => 0], $attributes['run']);
     }
 
     public function test_a_disabled_feed_cannot_be_fetched_or_retried(): void

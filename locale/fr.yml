@@ -64,7 +64,7 @@ walsgit-feeder:
 
     items:
       title: "Articles de {feed}"
-      help: Liste des 50 derniers articles importés de ce flux.
+      help: Liste des 50 derniers articles importés de ce flux. Les articles non publiés qui ne sont plus dans le flux sont masqués.
       retry_button: Relancer
       retry_done: L'article a été importé.
       retry_still_failed: L'article a encore échoué. Son erreur est affichée dans la liste.
@@ -105,7 +105,7 @@ walsgit-feeder:
       gone_one: L'article n'est plus dans le flux, il n'a donc pas pu être publié.
       filtered_one: "L'article a été filtré à la relecture : {reason}"
       done_all: "{published, plural, one {# publié} other {# publiés}}, {failed, plural, one {# en échec} other {# en échec}}."
-      gone_all: "{count, plural, one {# article n'est plus dans le flux : vous pouvez l'ignorer} other {# articles ne sont plus dans le flux : vous pouvez les ignorer}}."
+      gone_all: "{count, plural, one {# article n'est plus dans le flux et n'a pas été publié} other {# articles ne sont plus dans le flux et n'ont pas été publiés}}."
       filtered_all: "{count, plural, one {# article a été filtré} other {# articles ont été filtrés}} à la relecture."
 
     skip_items:

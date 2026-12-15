@@ -84,6 +84,16 @@ class Feed extends AbstractModel
     }
 
     /**
+     * The items without the unpublished ones no longer in the feed: what the admin sees and acts on.
+     *
+     * @return HasMany<FeedItem, $this>
+     */
+    public function currentItems(): HasMany
+    {
+        return $this->items()->whereNull('gone_at');
+    }
+
+    /**
      * Read a namespaced setting with dot notation, e.g. `pro.mode`.
      */
     public function setting(string $key, mixed $default = null): mixed

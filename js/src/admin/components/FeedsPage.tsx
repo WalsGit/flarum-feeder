@@ -332,7 +332,6 @@ export default class FeedsPage extends ExtensionPage {
    * Runs the feed now (`fetch`), or retries its failed items (`retry-failed`), then reports what changed.
    */
   run(feed: Feed, action: 'fetch' | 'retry-failed') {
-    const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount(), pending: feed.pendingItemCount() };
     this.fetching.add(feed.id()!);
 
     return app
@@ -340,9 +339,7 @@ export default class FeedsPage extends ExtensionPage {
       .then((payload) => {
         app.store.pushPayload(payload);
         const error = feed.lastError();
-        const published = feed.publishedItemCount() - before.published;
-        const failed = action === 'retry-failed' ? feed.failedItemCount() : feed.failedItemCount() - before.failed;
-        const pending = feed.pendingItemCount() - before.pending;
+        const { published, failed, pending } = payload.data.attributes.run;
 
         app.alerts.show(
           { type: error || failed > 0 ? 'error' : 'success' },

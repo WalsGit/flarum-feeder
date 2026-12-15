@@ -96,6 +96,7 @@ class FeedProcessor
 
             $firstRun = ! $feed->items()->exists();
             $new = $this->newItems($feed, $items);
+            $this->updateGoneItems($feed, $items);
 
             if ($firstRun) {
                 $new = $this->skipOldItems($feed, $new);
@@ -150,6 +151,27 @@ class FeedProcessor
         }
 
         return $this->oldestFirst(array_values($new));
+    }
+
+    /**
+     * Hides the unpublished items no longer in the feed (they cannot be published: their content is
+     * not stored), and shows again those that came back.
+     *
+     * @param list<FeedItemData> $items
+     */
+    private function updateGoneItems(Feed $feed, array $items): void
+    {
+        if ($items === []) {
+            return; // more likely a glitch of the source than a feed emptied on purpose
+        }
+
+        $hashes = array_map(fn (FeedItemData $item) => $item->guidHash, $items);
+
+        $feed->items()->whereNotNull('gone_at')->whereIn('guid_hash', $hashes)->update(['gone_at' => null]);
+        $feed->currentItems()
+            ->whereIn('status', [FeedItem::STATUS_PENDING, FeedItem::STATUS_SKIPPED, FeedItem::STATUS_FAILED])
+            ->whereNotIn('guid_hash', $hashes)
+            ->update(['gone_at' => Carbon::now()]);
     }
 
     /**
@@ -235,8 +257,8 @@ class FeedProcessor
 
     /**
      * Manual publishing: reads the feed again and publishes its pending items, or only $itemId
-     * (pending or skipped), after filtering them again. Items no longer in the feed keep their status
-     * and are counted as `gone`.
+     * (pending or skipped), after filtering them again. Items no longer in the feed are counted as
+     * `gone` and hidden.
      *
      * @param bool $useItemDate date the discussions with the item's date instead of now
      */
@@ -244,7 +266,7 @@ class FeedProcessor
     {
         $result = new FeedRunResult();
 
-        $pending = $feed->items()
+        $pending = $feed->currentItems()
             ->when(
                 $itemId !== null,
                 fn ($query) => $query->whereKey($itemId)->whereIn('status', [FeedItem::STATUS_PENDING, FeedItem::STATUS_SKIPPED]),
@@ -279,6 +301,7 @@ class FeedProcessor
         }
 
         $result->gone = $pending->count();
+        $this->updateGoneItems($feed, $items);
 
         return $result;
     }

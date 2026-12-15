@@ -19,6 +19,7 @@ For each feed run:
 ```
 fetch (conditional GET) → parse → normalize to FeedItemData
   → skip known guid_hash
+  → hide the unpublished items no longer in the feed, show again those that came back (gone_at)
   → first run only: keep the newest first_run_max_items (automatic feeds: at most initial_items of them); store the older ones as skipped (no events)
   → FeedItemFetched
   → FeedItemFiltering          (cancellable)
@@ -35,7 +36,9 @@ Only the first 500 entries of the document are read, at every run (feeds list th
 
 A feed's first run is the one with no item stored yet. Only its newest `walsgit-feeder.first_run_max_items` entries (default `50`) are kept. Of these, an automatic feed publishes none when `future_items_only` is on (the default), else only the newest `initial_items`. All the others are stored with status `skipped` and never reach the events, so later runs do not take them for new items.
 
-A feed with `auto_publish` off (manual publishing) stores its new items as `pending` and goes no further. An admin later publishes them (`publish-pending`, see the admin API): the feed is read again, and each pending item still in it goes through the rest of the pipeline, from `build PublishPayload`, inside that admin request. `FeedItemFiltering` is dispatched again first, with the item's current content (the source may have changed it since): a cancelled item is stored as `filtered` and not published. `FeedItemFetched` is not dispatched again. A manual feed's first run stores the items it keeps as `pending` (`future_items_only` and `initial_items` do not apply). The admin picks the date for each publication (now, or the item's date), whatever `use_item_date` says. A pending item no longer in the feed stays pending; an admin may skip it (status `skipped`), and still publish a skipped item later.
+A feed with `auto_publish` off (manual publishing) stores its new items as `pending` and goes no further. An admin later publishes them (`publish-pending`, see the admin API): the feed is read again, and each pending item still in it goes through the rest of the pipeline, from `build PublishPayload`, inside that admin request. `FeedItemFiltering` is dispatched again first, with the item's current content (the source may have changed it since): a cancelled item is stored as `filtered` and not published. `FeedItemFetched` is not dispatched again. A manual feed's first run stores the items it keeps as `pending` (`future_items_only` and `initial_items` do not apply). The admin picks the date for each publication (now, or the item's date), whatever `use_item_date` says. An admin may also skip a pending item (status `skipped`), and still publish a skipped item later.
+
+Item content is not stored, so an unpublished item that left the feed cannot be published. Each time the feed is read (a run, or `publish-pending`), its `pending`, `skipped` and `failed` items no longer in it get a `gone_at` date: the admin API leaves them out of its counts, lists and actions. Their row and status are kept; `gone_at` goes back to `null` if they come back, so they are never imported as new items. Nothing is hidden when the feed could not be read, did not change (304) or holds no item. `published` and `filtered` items are never hidden.
 
 Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Any other unexpected error ends the run and is recorded on the feed. Keep listeners fast and side-effect free until `ItemPublished`.
 
@@ -90,14 +93,14 @@ Events and publishers receive these Eloquent models. Read them freely; write onl
 
 ### `Feed` (draft)
 
-Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relation `items()`.
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them) and `currentItems()` (without the hidden ones, see `gone_at`).
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
 
 ### `FeedItem` (draft)
 
-Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `created_at`.
+Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `created_at`.
 
 - `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`, `STATUS_SKIPPED` (left out at the feed's first run, or skipped by an admin while pending).
 - A unique index on `(feed_id, guid_hash)` guarantees an entry is imported at most once per feed.
@@ -228,11 +231,11 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 - `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed).
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
-- `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status (`pendingItemCount` tells how many are left). 422 if the feed cannot be read or is disabled.
+- `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status and are hidden (`run.gone` tells how many). 422 if the feed cannot be read or is disabled.
 - `POST /{id}/skip-pending`: marks the feed's pending items `skipped`, or only `?itemId=ID` (422 if it is not a pending item of this feed). A skipped item is only published if an admin publishes it on its own.
 - Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `autoPublish`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
-- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist), `createdAt`.
-- Relationship `latestItems` (read-only, includable): the last 50 imported items, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
+- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist), `createdAt`, `run` (what the run just did: `published`, `pending`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
+- Relationship `latestItems` (read-only, includable): the last 50 imported items that are not hidden, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
 ## Admin feed form (ItemList)
 
