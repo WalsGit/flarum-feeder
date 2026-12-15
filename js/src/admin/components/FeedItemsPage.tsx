@@ -11,6 +11,8 @@ import SkipItemsModal from './SkipItemsModal';
 export interface IFeedItemsPageAttrs extends ComponentAttrs {
   feed: Feed;
   onback?: () => void;
+  /** Fetches the feed now, reports the result and reloads its items. */
+  onfetch: () => Promise<unknown>;
 }
 
 /** The URL if it is http(s), else null (the server already keeps only those: defense in depth). */
@@ -30,6 +32,7 @@ const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.adm
 export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
   /** ID of the item being retried or skipped. */
   retrying: string | null = null;
+  fetching = false;
 
   view() {
     const feed = this.attrs.feed;
@@ -44,21 +47,30 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
         <h3>{t('title', { feed: feed.title() || feed.url() })}</h3>
         <div className="wfd-items-header">
           <p className="helpText">{t('help')}</p>
-          {feed.pendingItemCount() > 0 && (
-            <div className="wfd-items-buttons">
-              <Button className="Button" icon="fas fa-ban" disabled={this.retrying !== null} onclick={() => app.modal.show(SkipItemsModal, { feed })}>
+          <div className="wfd-items-buttons">
+            <Button
+              className="Button"
+              icon="fas fa-sync"
+              loading={this.fetching}
+              disabled={!feed.isEnabled() || this.busy()}
+              onclick={() => this.fetch()}
+            >
+              {app.translator.trans('walsgit-feeder.admin.feeds.fetch_button')}
+            </Button>
+            {feed.pendingItemCount() > 0 && [
+              <Button className="Button" icon="fas fa-ban" disabled={this.busy()} onclick={() => app.modal.show(SkipItemsModal, { feed })}>
                 {t('skip_all_button', { count: feed.pendingItemCount() })}
-              </Button>
+              </Button>,
               <Button
                 className="Button Button--primary"
                 icon="fas fa-paper-plane"
-                disabled={!feed.isEnabled() || this.retrying !== null}
+                disabled={!feed.isEnabled() || this.busy()}
                 onclick={() => app.modal.show(PublishItemsModal, { feed })}
               >
                 {t('publish_all_button', { count: feed.pendingItemCount() })}
-              </Button>
-            </div>
-          )}
+              </Button>,
+            ]}
+          </div>
         </div>
         {!items.length ? (
           <p>{t('empty')}</p>
@@ -121,7 +133,7 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
    */
   actions(item: FeedItem): Mithril.Children {
     const feed = this.attrs.feed;
-    const busy = this.retrying !== null;
+    const busy = this.busy();
     const status = item.status();
 
     return [
@@ -158,6 +170,20 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
         </Button>
       ),
     ];
+  }
+
+  /** Whether a request of this page is running: one at a time. */
+  busy(): boolean {
+    return this.fetching || this.retrying !== null;
+  }
+
+  fetch() {
+    this.fetching = true;
+
+    this.attrs.onfetch().finally(() => {
+      this.fetching = false;
+      m.redraw();
+    });
   }
 
   /**
