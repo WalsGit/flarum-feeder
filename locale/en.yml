@@ -60,7 +60,6 @@ walsgit-feeder:
       submit_close_button: Save & close
       submit_fetch_button: Save & fetch items
       cancel_button: Cancel
-      save_failed: The feed could not be saved.
 
     items:
       title: "Items of {feed}"

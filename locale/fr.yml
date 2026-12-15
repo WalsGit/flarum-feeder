@@ -60,7 +60,6 @@ walsgit-feeder:
       submit_close_button: Enregistrer et fermer
       submit_fetch_button: Enregistrer et récupérer les articles
       cancel_button: Annuler
-      save_failed: Le flux n'a pas pu être enregistré.
 
     items:
       title: "Articles de {feed}"
