@@ -271,8 +271,13 @@ extend(EditFeedPage.prototype, 'fields', function (items) {
 ```
 
 - `fields(): ItemList<Mithril.Children>`: core fields use priorities 100 (URL) down to 10 (enabled toggle); leave gaps for others.
-- `settings(namespace): object`: a reactive object for that namespace, sent back as `settings[namespace]` on save.
+- `settings(namespace): object`: a reactive object for that namespace, sent back as `settings[namespace]` on save. After a successful save it is **replaced** by a new object holding the settings returned by the server, including those changed by a `FeedSaving` listener: call `settings(namespace)` on every render and do not keep the reference. After a failed save the admin's input is kept. Keys added by the server are sent back on the next save, so the namespace's validator must accept them.
 - `data(): object` may be extended to add attributes to the save request.
+- Values an extension can read, **read-only** (do not write to them, even though some are streams):
+  - `publisher(): string`: the key of the publisher currently selected in the form, even if not saved yet. `fields()` runs again on every render, so a field can depend on it: `if (this.publisher() === 'my-publisher') items.add(...)`.
+  - `feedTitle(): string`: the title currently typed, untrimmed (`''` when empty).
+  - `feed: Feed`: the edited feed, with its last saved values. `feed.exists` is `false` for a new feed. After a new feed is saved, `feed` is another instance: do not keep the reference either.
+- Only `settings` is read again after a save. If a `FeedSaving` listener changes another attribute, such as the title or the publisher, the open form keeps the admin's value and sends it back on the next save.
 - The publisher select lists every registered publisher (labels from the locale key `<extension-id>.admin.publishers.<key>`).
 
 ## Planned hooks (not implemented yet)
