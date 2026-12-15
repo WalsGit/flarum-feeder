@@ -31,11 +31,13 @@ fetch (conditional GET) → parse → normalize to FeedItemData
   → ItemPublished
 ```
 
+Only the first 500 entries of the document are read, at every run (feeds list the newest first): the others never reach the pipeline. A document that still holds more than 30,000 XML elements is refused (run error).
+
 A feed's first run is the one with no item stored yet. Only its newest `walsgit-feeder.first_run_max_items` entries (default `50`) are read; older ones are never stored. An automatic feed then publishes none of the items already in the feed when `future_items_only` is on (the default), else only the newest `initial_items`; the others are stored with status `skipped` and never reach the events.
 
 A feed with `auto_publish` off (manual publishing) stores its new items as `pending` and goes no further. An admin later publishes them (`publish-pending`, see the admin API): the feed is read again, and each pending item still in it goes through the rest of the pipeline, from `build PublishPayload`, inside that admin request. `FeedItemFiltering` is dispatched again first, with the item's current content (the source may have changed it since): a cancelled item is stored as `filtered` and not published. `FeedItemFetched` is not dispatched again. A manual feed's first run keeps every item read as `pending` (`future_items_only` and `initial_items` do not apply). The admin picks the date for each publication (now, or the item's date), whatever `use_item_date` says. A pending item no longer in the feed stays pending; an admin may skip it (status `skipped`), and still publish a skipped item later.
 
-Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Keep listeners fast and side-effect free until `ItemPublished`.
+Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Any other unexpected error ends the run and is recorded on the feed. Keep listeners fast and side-effect free until `ItemPublished`.
 
 ## Data objects
 

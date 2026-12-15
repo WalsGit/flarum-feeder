@@ -18,7 +18,7 @@ use DOMElement;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use Laminas\Feed\Reader\Entry\EntryInterface;
-use Laminas\Feed\Reader\Feed\FeedInterface;
+use Laminas\Feed\Reader\Feed\AbstractFeed;
 use Laminas\Feed\Reader\Reader;
 use Throwable;
 use Walsgit\Feeder\Data\FeedItemData;
@@ -31,6 +31,12 @@ use Walsgit\Feeder\Data\FeedItemData;
  */
 class FeedParser
 {
+    /** Entries read per document, in feed order. */
+    public const MAX_ITEMS = 500;
+
+    /** XML elements allowed once the extra entries are dropped: reading time grows with entries × elements. */
+    private const MAX_ELEMENTS = 30000;
+
     public const MAX_TITLE_LENGTH = 255;
     public const MAX_URL_LENGTH = 2048;
     private const MEDIA_NS = 'http://search.yahoo.com/mrss/';
@@ -38,7 +44,7 @@ class FeedParser
     /**
      * @param string $feedUrl used to resolve relative links
      *
-     * @return list<FeedItemData> entries without a guid nor a usable link are skipped
+     * @return list<FeedItemData> at most MAX_ITEMS; entries without a guid nor a usable link are skipped
      *
      * @throws FeedParseException
      */
@@ -46,18 +52,25 @@ class FeedParser
     {
         try {
             $feed = Reader::importString($this->numericEntities($xml));
+
+            if ($feed instanceof AbstractFeed && $this->dropExtraEntries($feed->getDomDocument())) {
+                $feed = Reader::importString((string) $feed->getDomDocument()->saveXML());
+            }
         } catch (Throwable $e) {
             throw new FeedParseException('Not a valid RSS or Atom feed: '.$e->getMessage(), 0, $e);
         }
 
-        if (! $feed instanceof FeedInterface) {
+        if (! $feed instanceof AbstractFeed) {
             throw new FeedParseException('Not a valid RSS or Atom feed');
+        }
+
+        if ($feed->getDomDocument()->getElementsByTagName('*')->length > self::MAX_ELEMENTS) {
+            throw new FeedParseException('Feed too complex: it holds too many XML elements');
         }
 
         $items = [];
 
         foreach ($feed as $entry) {
-            /** @var EntryInterface $entry */
             $item = $this->normalize($entry, $feedUrl);
 
             if ($item !== null) {
@@ -93,6 +106,29 @@ class FeedParser
             fn (array $m) => $map[$m[1]] ?? $m[0],
             $xml
         );
+    }
+
+    /**
+     * Keeps the first MAX_ITEMS entries. They are removed from the document, not just left unread:
+     * the library searches the whole document again for each field of each entry.
+     */
+    private function dropExtraEntries(DOMDocument $doc): bool
+    {
+        $entries = [];
+
+        foreach (['item', 'entry'] as $name) {
+            foreach ($doc->getElementsByTagNameNS('*', $name) as $element) {
+                $entries[] = $element;
+            }
+        }
+
+        $extra = array_slice($entries, self::MAX_ITEMS);
+
+        foreach ($extra as $element) {
+            $element->parentNode?->removeChild($element);
+        }
+
+        return $extra !== [];
     }
 
     private function normalize(EntryInterface $entry, string $feedUrl): ?FeedItemData

@@ -13,6 +13,7 @@
     "license": "MIT",
     "homepage": "https://github.com/WalsGit/flarum-feeder",
     "require": {
+        "ext-curl": "*",
         "flarum/core": "^2.0",
         "laminas/laminas-feed": "^2.27",
         "league/html-to-markdown": "^5.1"

@@ -86,6 +86,12 @@ class FeedApiTest extends TestCase
         $this->assertSame(403, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 2]))->getStatusCode());
         $this->assertSame(403, $this->send($this->request('DELETE', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 2]))->getStatusCode());
 
+        $this->assertSame(403, $this->send($this->request('GET', '/api/walsgit-feeder-feeds/1', ['authenticatedAs' => 2]))->getStatusCode());
+        $this->assertSame(403, $this->sendFeed('PATCH', '/api/walsgit-feeder-feeds/1', ['isEnabled' => false], [], 2)->getStatusCode());
+        $this->assertSame(403, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/publish-pending', ['authenticatedAs' => 2]))->getStatusCode());
+        $this->assertSame(403, $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/skip-pending', ['authenticatedAs' => 2]))->getStatusCode());
+        $this->assertTrue(Feed::query()->findOrFail(1)->is_enabled);
+
         $response = $this->send($this->request('GET', '/api/walsgit-feeder-feeds', ['authenticatedAs' => 1]));
         $this->assertSame(200, $response->getStatusCode());
         $this->assertCount(1, json_decode((string) $response->getBody(), true)['data']);

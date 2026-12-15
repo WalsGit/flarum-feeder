@@ -143,4 +143,37 @@ class FeedParserTest extends TestCase
 
         (new FeedParser())->parse('<html><body>Not a feed</body></html>', 'https://example.com/');
     }
+
+    public function test_only_the_first_entries_of_a_huge_feed_are_read(): void
+    {
+        $entries = implode('', array_map(fn (int $i) => "<item><guid>id-$i</guid></item>", range(1, FeedParser::MAX_ITEMS + 50)));
+        $xml = "<rss version=\"2.0\"><channel><title>t</title><link>https://example.com</link><description>d</description>$entries</channel></rss>";
+
+        $items = (new FeedParser())->parse($xml, 'https://example.com/feed.xml');
+
+        $this->assertCount(FeedParser::MAX_ITEMS, $items);
+        $this->assertSame('id-1', $items[0]->guid);
+    }
+
+    public function test_a_document_with_too_many_elements_is_refused(): void
+    {
+        $xml = '<rss version="2.0"><channel><title>t</title><link>https://example.com</link><description>d</description>'
+            .str_repeat('<x/>', 30001).'<item><guid>a</guid></item></channel></rss>';
+
+        $this->expectException(FeedParseException::class);
+        $this->expectExceptionMessage('Feed too complex');
+
+        (new FeedParser())->parse($xml, 'https://example.com/feed.xml');
+    }
+
+    public function test_extra_atom_entries_are_dropped_and_the_text_is_kept(): void
+    {
+        $entries = str_repeat('<entry><id>urn:é</id><title>Été &rsquo;26</title></entry>', FeedParser::MAX_ITEMS + 1);
+        $xml = "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>t</title><id>x</id><updated>2026-01-01T00:00:00Z</updated>$entries</feed>";
+
+        $items = (new FeedParser())->parse($xml, 'https://example.com/feed.xml');
+
+        $this->assertCount(FeedParser::MAX_ITEMS, $items);
+        $this->assertSame('Été ’26', $items[0]->title);
+    }
 }

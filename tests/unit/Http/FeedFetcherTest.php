@@ -160,4 +160,44 @@ class FeedFetcherTest extends TestCase
 
         $this->fetcher([$response])->fetch(self::PUBLIC_URL);
     }
+
+    /**
+     * curl decodes these spellings into another name than the one that was resolved and checked,
+     * and would then connect without the IP pinning.
+     */
+    #[DataProvider('ambiguousHosts')]
+    public function test_ambiguous_host_names_are_refused_before_any_lookup(string $host): void
+    {
+        $fetcher = $this->fetcher([new Response(302, ['Location' => "http://$host/feed"]), new Response(200, [], 'secret')], $mock);
+
+        try {
+            $fetcher->fetch(self::PUBLIC_URL);
+            $this->fail('The host name must be refused.');
+        } catch (FeedFetchException $e) {
+            $this->assertSame('Invalid host name', $e->getMessage());
+            $this->assertCount(1, $mock, 'The target must not be requested.');
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function ambiguousHosts(): array
+    {
+        return [
+            'percent-encoded dot' => ['internal%2eexample.com'],
+            'ideographic full stop' => ["internal\u{3002}example.com"],
+            'full-width letters' => ["\u{FF49}nternal.example.com"],
+        ];
+    }
+
+    public function test_oversized_cache_headers_are_ignored(): void
+    {
+        $result = $this->fetcher([new Response(200, ['ETag' => str_repeat('e', 256), 'Last-Modified' => str_repeat('m', 65)], '<rss/>')])
+            ->fetch(self::PUBLIC_URL);
+
+        $this->assertSame('<rss/>', $result->body);
+        $this->assertNull($result->etag);
+        $this->assertNull($result->lastModified);
+    }
 }

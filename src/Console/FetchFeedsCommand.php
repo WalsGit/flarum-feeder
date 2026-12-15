@@ -16,6 +16,7 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Queue\Queue;
 use Illuminate\Queue\SyncQueue;
+use Throwable;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\Job\FetchFeedJob;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
@@ -80,8 +81,15 @@ class FetchFeedsCommand extends Command
         }
 
         foreach ($feeds as $feed) {
-            // The processor records feed errors itself: one feed failing never stops the others.
-            $result = $processor->process($feed, $force || $feedId !== null);
+            try {
+                $result = $processor->process($feed, $force || $feedId !== null);
+            } catch (Throwable $e) {
+                // The processor records feed errors itself; this one could not even be saved.
+                // One feed failing never stops the others.
+                $this->error("#$feed->id $feed->url: error: {$e->getMessage()}");
+
+                continue;
+            }
 
             $line = "#$feed->id $feed->url: ";
             $line .= match (true) {

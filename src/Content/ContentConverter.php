@@ -29,6 +29,9 @@ class ContentConverter
 {
     public const MAX_MARKDOWN_LENGTH = 50000;
 
+    /** HTML read per item: converting it takes several seconds per megabyte. */
+    public const MAX_HTML_BYTES = 256 * 1024;
+
     /** Removed with their content. */
     private const REMOVED_ELEMENTS = [
         'script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input',
@@ -175,7 +178,7 @@ class ContentConverter
 
     private function sanitize(string $html, ?string $baseUrl, bool $markMentions = false): string
     {
-        $html = str_replace(self::AT_PLACEHOLDER, '', $html);
+        $html = str_replace(self::AT_PLACEHOLDER, '', mb_strcut($html, 0, self::MAX_HTML_BYTES, 'UTF-8'));
 
         if (trim($html) === '') {
             return '';
