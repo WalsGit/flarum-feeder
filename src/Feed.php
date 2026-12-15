@@ -13,8 +13,10 @@ namespace Walsgit\Feeder;
 
 use Carbon\Carbon;
 use Flarum\Database\AbstractModel;
+use Flarum\Discussion\Discussion;
 use Flarum\User\User;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Arr;
 
@@ -91,6 +93,18 @@ class Feed extends AbstractModel
     public function currentItems(): HasMany
     {
         return $this->items()->whereNull('gone_at');
+    }
+
+    /**
+     * The discussions whose first post is one of the feed's items, not those where the feed only replied.
+     * A discussion comes back once per item published in that post: count or select distinct IDs.
+     *
+     * @return BelongsToMany<Discussion, $this>
+     */
+    public function createdDiscussions(): BelongsToMany
+    {
+        return $this->belongsToMany(Discussion::class, 'walsgit_feeder_items', 'feed_id', 'discussion_id')
+            ->whereColumn('discussions.first_post_id', 'walsgit_feeder_items.post_id');
     }
 
     /**

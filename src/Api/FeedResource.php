@@ -66,9 +66,12 @@ class FeedResource extends AbstractDatabaseResource
             'currentItems as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
             'items as published_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PUBLISHED),
             'currentItems as pending_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PENDING),
-            // discussion_id is nulled when the discussion is deleted: these still exist.
-            'items as discussions_count' => fn (Builder $q) => $q->whereNotNull('discussion_id'),
         ]);
+        $query->withAggregate(
+            'createdDiscussions as discussions_count',
+            $this->db->raw('distinct '.$query->getGrammar()->wrap('discussions.id')),
+            'count',
+        );
     }
 
     public function endpoints(): array
@@ -165,7 +168,7 @@ class FeedResource extends AbstractDatabaseResource
         /** @var DiscussionResource $discussions */
         $discussions = $context->api->getResource(DiscussionResource::class);
         $actor = $context->getActor();
-        $ids = $model->items()->whereNotNull('discussion_id')->pluck('discussion_id');
+        $ids = $model->createdDiscussions()->pluck('discussions.id');
 
         // The discussion resource's own delete action: other extensions, the search index and the counters follow.
         foreach (Discussion::query()->whereIn('id', $ids)->get() as $discussion) {
@@ -305,7 +308,7 @@ class FeedResource extends AbstractDatabaseResource
             Schema\Integer::make('pendingItemCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('pending_items_count') ?? $feed->currentItems()->where('status', FeedItem::STATUS_PENDING)->count())),
             Schema\Integer::make('discussionCount')
-                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('discussions_count') ?? $feed->items()->whereNotNull('discussion_id')->count())),
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('discussions_count') ?? $feed->createdDiscussions()->distinct()->count('discussions.id'))),
             Schema\DateTime::make('createdAt')->property('created_at'),
             // What the run just did, in the responses of `fetch`, `retry-failed` and `publish-pending` only.
             Schema\Arr::make('run')
