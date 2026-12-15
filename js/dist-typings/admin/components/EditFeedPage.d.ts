@@ -32,7 +32,6 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     initialItems: Stream<string>;
     isEnabled: Stream<boolean>;
     saving: boolean;
-    error: Mithril.Children;
     /** Per-namespace settings, sent back as `settings[namespace]` (only the namespaces used). */
     protected settingsState: Record<string, Record<string, unknown>>;
     oninit(vnode: Mithril.Vnode<CustomAttrs, this>): void;
@@ -71,5 +70,4 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     /** The buttons save explicitly, after the browser checked the required fields. */
     submit(e: MouseEvent, close: boolean): void;
     save(close: boolean): void;
-    onerror(error: any): void;
 }
