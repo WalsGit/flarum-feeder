@@ -38,7 +38,8 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     oninit(vnode: Mithril.Vnode<CustomAttrs, this>): void;
     view(): JSX.Element;
     /**
-     * A reactive object for one namespace of the feed's `settings` column.
+     * A reactive object for one namespace of the feed's `settings` column. Replaced after
+     * a successful save: call this on every render, do not keep the reference.
      */
     settings(namespace: string): Record<string, unknown>;
     tagsEnabled(): boolean;
