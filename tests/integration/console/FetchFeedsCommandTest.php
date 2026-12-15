@@ -153,4 +153,17 @@ class FetchFeedsCommandTest extends ConsoleTestCase
         $this->assertSame(3, FeedItem::query()->where('feed_id', $feed->id)->count());
         $this->assertSame('"v1"', $feed->refresh()->etag);
     }
+
+    public function test_a_feed_that_cannot_be_saved_does_not_stop_the_others(): void
+    {
+        $this->mockHttp([$this->rss(), $this->rss()]);
+        $broken = $this->feed();
+        $working = $this->feed();
+        Feed::saving(fn (Feed $feed) => $feed->id === $broken->id ? throw new \RuntimeException('cannot save') : null);
+
+        $output = $this->runCommand(['command' => 'feeder:fetch']);
+
+        $this->assertStringContainsString('cannot save', $output);
+        $this->assertSame(3, FeedItem::query()->where('feed_id', $working->id)->count());
+    }
 }

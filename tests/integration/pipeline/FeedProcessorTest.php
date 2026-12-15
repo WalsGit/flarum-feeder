@@ -467,4 +467,19 @@ class FeedProcessorTest extends TestCase
         $this->assertSame('Changed meanwhile', $item->error);
         $this->assertNull($item->discussion_id);
     }
+
+    public function test_an_unexpected_error_while_storing_items_is_recorded_on_the_feed(): void
+    {
+        $processor = $this->processor([$this->rss()]);
+        $feed = $this->feed(['future_items_only' => true]);
+        FeedItem::creating(fn () => throw new \RuntimeException('database refused the row'));
+
+        $result = $processor->process($feed);
+
+        $this->assertSame('database refused the row', $result->error);
+        $feed->refresh();
+        $this->assertSame('database refused the row', $feed->last_error);
+        $this->assertSame(1, $feed->error_count);
+        $this->assertNotNull($feed->next_fetch_at, 'The next run is planned: the feed is not retried at every run.');
+    }
 }

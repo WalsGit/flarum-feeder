@@ -41,6 +41,10 @@ final class FeedFetcher
     private const MAX_REDIRECTS = 3;
     private const ALLOWED_PORTS = [80, 443];
 
+    // Sizes of the columns these headers are stored in.
+    private const MAX_ETAG_LENGTH = 255;
+    private const MAX_LAST_MODIFIED_LENGTH = 64;
+
     /** Address ranges that are never fetched (CIDR notation). */
     private const BLOCKED_RANGES = [
         // IPv4
@@ -120,8 +124,8 @@ final class FeedFetcher
 
                 return new FetchResult(
                     $body,
-                    $response->getHeaderLine('ETag') ?: null,
-                    $response->getHeaderLine('Last-Modified') ?: null,
+                    $this->cacheHeader($response, 'ETag', self::MAX_ETAG_LENGTH),
+                    $this->cacheHeader($response, 'Last-Modified', self::MAX_LAST_MODIFIED_LENGTH),
                 );
             }
         } catch (Throwable $e) {
@@ -207,6 +211,16 @@ final class FeedFetcher
         return $this->client->request('GET', $uri, $options);
     }
 
+    /**
+     * An oversized header is ignored (a truncated one would never match again).
+     */
+    private function cacheHeader(ResponseInterface $response, string $name, int $maxLength): ?string
+    {
+        $value = $response->getHeaderLine($name);
+
+        return $value !== '' && strlen($value) <= $maxLength ? $value : null;
+    }
+
     private function isRedirect(ResponseInterface $response): bool
     {
         $status = $response->getStatusCode();
@@ -256,6 +270,12 @@ final class FeedFetcher
             $this->assertPublicIps([$host]);
 
             return null;
+        }
+
+        // curl decodes "%2e" or Unicode dots: it would connect to another name than the one checked
+        // below, ignoring the pinned IP. International names must use their ASCII form (xn--...).
+        if (! preg_match('/^[a-z0-9._-]+$/iD', $host)) {
+            throw new FeedFetchException('Invalid host name');
         }
 
         $ips = $this->resolveHost($host);

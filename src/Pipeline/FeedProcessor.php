@@ -93,43 +93,42 @@ class FeedProcessor
             }
 
             $items = $this->parser->parse((string) $fetched->body, $feed->url);
+
+            $firstRun = ! $feed->items()->exists();
+            $new = $this->newItems($feed, $items);
+
+            if ($firstRun) {
+                // Big feeds hold hundreds of entries: only the newest ones are read (the rest are never stored).
+                $cap = (int) $this->settings->get('walsgit-feeder.first_run_max_items', self::DEFAULT_FIRST_RUN_MAX_ITEMS);
+                $new = array_slice($new, -($cap > 0 ? $cap : self::DEFAULT_FIRST_RUN_MAX_ITEMS));
+
+                // Manual feeds keep every item pending: the admin chooses what to publish.
+                if ($feed->auto_publish) {
+                    $new = $this->skipOldItems($feed, $new);
+                }
+            }
+
+            $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
+            // The limit spares publishing work: manual feeds only store their items.
+            $max = ! $feed->auto_publish ? PHP_INT_MAX : ($max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN);
+            $result->remaining = max(0, count($new) - $max);
+
+            foreach (array_slice($new, 0, $max) as $item) {
+                $this->processItem($feed, $item, $result, $actor);
+            }
+
+            // With items left over, keep the old validators: a 304 next time would hide them.
+            if ($result->remaining === 0) {
+                $feed->etag = $fetched->etag;
+                $feed->last_modified = $fetched->lastModified;
+            }
+
+            $this->recordSuccess($feed, $result->remaining > 0);
         } catch (Throwable $e) {
             $result->error = $e->getMessage();
+            $feed->discardChanges(); // an unsaved value may be what the database refused
             $this->recordError($feed, $result->error);
-
-            return $result;
         }
-
-        $firstRun = ! $feed->items()->exists();
-        $new = $this->newItems($feed, $items);
-
-        if ($firstRun) {
-            // Big feeds hold hundreds of entries: only the newest ones are read (the rest are never stored).
-            $cap = (int) $this->settings->get('walsgit-feeder.first_run_max_items', self::DEFAULT_FIRST_RUN_MAX_ITEMS);
-            $new = array_slice($new, -($cap > 0 ? $cap : self::DEFAULT_FIRST_RUN_MAX_ITEMS));
-
-            // Manual feeds keep every item pending: the admin chooses what to publish.
-            if ($feed->auto_publish) {
-                $new = $this->skipOldItems($feed, $new);
-            }
-        }
-
-        $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
-        // The limit spares publishing work: manual feeds only store their items.
-        $max = ! $feed->auto_publish ? PHP_INT_MAX : ($max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN);
-        $result->remaining = max(0, count($new) - $max);
-
-        foreach (array_slice($new, 0, $max) as $item) {
-            $this->processItem($feed, $item, $result, $actor);
-        }
-
-        // With items left over, keep the old validators: a 304 next time would hide them.
-        if ($result->remaining === 0) {
-            $feed->etag = $fetched->etag;
-            $feed->last_modified = $fetched->lastModified;
-        }
-
-        $this->recordSuccess($feed, $result->remaining > 0);
 
         return $result;
     }

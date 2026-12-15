@@ -67,4 +67,12 @@ class ContentConverterTest extends TestCase
         $this->assertNull($converter->link('x', 'javascript:alert(1)'));
         $this->assertNull($converter->link('x', null));
     }
+
+    public function test_huge_html_is_cut_before_it_is_converted(): void
+    {
+        $html = '<p>start</p>'.str_repeat(' ', ContentConverter::MAX_HTML_BYTES).'<p>end</p>';
+
+        $this->assertSame('start', (new ContentConverter())->toMarkdown($html));
+        $this->assertSame('start', (new ContentConverter())->toPlainText($html));
+    }
 }
