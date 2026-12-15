@@ -96,7 +96,7 @@ Events and publishers receive these Eloquent models. Read them freely; write onl
 Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them), `currentItems()` (without the hidden ones, see `gone_at`) and `createdDiscussions()` (the discussions whose first post is an item's post; one row per item, so use distinct IDs).
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
-- `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist.
+- `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist (not in a `FeedSaving` listener: the feed is saved right after it).
 
 ### `FeedItem` (draft)
 
@@ -153,6 +153,19 @@ Fired after a successful publication and after the item row was updated.
 - `Feed $feed`
 - `FeedItem $feedItem` (status `published`, `discussion_id` / `post_id` set)
 - `PublishResult $result`
+
+### `FeedSaving` (draft)
+
+Fired when an admin saves a feed (`POST` and `PATCH` on `walsgit-feeder-feeds`), whatever the attributes sent. Every attribute, `settings` and the author are applied and validated; nothing is written yet. Use it to check or complete a feed when all its values are needed: a `SettingsValidator` runs before the author is applied, and only when its namespace is sent. Not fired by feed runs, the other endpoints or any other `save()`.
+
+- `Feed $feed`: the values about to be saved. On create, `$feed->exists` is `false` and `$feed->id` is `null`. `$feed->user` is the new author, or `null` for the default author (`Pipeline\FeedAuthor::for($feed)` resolves it).
+- `User $actor`: the admin who saves the feed.
+
+It is not part of a feed run. In a listener:
+
+- Change the feed in place, for example with `$feed->setSetting()`, **without** calling `save()`: the values are saved and returned in the response. They are not validated again.
+- Throw a `Flarum\Foundation\ValidationException` to refuse: the response is a 422 and the feed is not written.
+- Content may be created through `Flarum\Api\JsonApi`. It is **not** rolled back if the feed is then refused (by another listener, for example): do every check first, create last.
 
 ## Configuration
 
@@ -227,7 +240,7 @@ Register a validator for your namespace:
 (new Feeder())->settings('pro', ProFeedSettingsValidator::class),
 ```
 
-The validator implements `Settings\SettingsValidator`: `validate(array $settings, Feed $feed): array` receives the namespace's array and the feed, returns the cleaned array, and throws `Flarum\Foundation\ValidationException` on invalid input. Unknown keys inside the namespace should be rejected (whitelist).
+The validator implements `Settings\SettingsValidator`: `validate(array $settings, Feed $feed): array` receives the namespace's array and the feed, returns the cleaned array, and throws `Flarum\Foundation\ValidationException` on invalid input. The author sent in the same request is not applied to `$feed` yet: use `FeedSaving` for checks that need it. Unknown keys inside the namespace should be rejected (whitelist).
 
 The `settings` attribute is exposed on the feed API resource, which is admin-only. On save, each namespace sent replaces the stored one after validation; namespaces not sent are kept.
 

@@ -12,7 +12,11 @@
 namespace Walsgit\Feeder\Tests\integration\api;
 
 use Carbon\Carbon;
+use Flarum\Api\JsonApi;
+use Flarum\Api\Resource\DiscussionResource;
 use Flarum\Discussion\Discussion;
+use Flarum\Extend;
+use Flarum\Foundation\ValidationException;
 use Flarum\Post\Post;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
@@ -23,6 +27,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
+use Walsgit\Feeder\Event\FeedSaving;
 use Walsgit\Feeder\Extend\Feeder;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
@@ -445,5 +450,142 @@ class FeedApiTest extends TestCase
         $types = array_count_values(array_column($body['included'], 'type'));
         $this->assertSame(3, $types['walsgit-feeder-items']);
         $this->assertSame(3, $types['discussions']);
+    }
+
+    /**
+     * @param callable(FeedSaving): void $listener
+     */
+    private function onFeedSaving(callable $listener): void
+    {
+        $this->extend((new Extend\Event())->listen(FeedSaving::class, $listener));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function feedWrites(): array
+    {
+        return [
+            'create' => ['POST', '/api/walsgit-feeder-feeds'],
+            'update' => ['PATCH', '/api/walsgit-feeder-feeds/1'],
+        ];
+    }
+
+    #[DataProvider('feedWrites')]
+    public function test_feed_saving_sees_every_value_before_the_write(string $method, string $path): void
+    {
+        $seen = [];
+        $this->onFeedSaving(function (FeedSaving $event) use (&$seen) {
+            $seen[] = [
+                'actor' => $event->actor->id,
+                'author' => $event->feed->user?->id,
+                'url' => $event->feed->url,
+                'mode' => $event->feed->setting('test.mode'),
+                'written' => Feed::query()->where('url', $event->feed->url)->exists(),
+            ];
+        });
+
+        // Feed 1 belongs to user 2: the author changes on update.
+        $response = $this->sendFeed($method, $path, [
+            'url' => 'https://example.com/rss',
+            'settings' => ['test' => ['mode' => 'posts']],
+        ], $this->author(1));
+
+        $this->assertSame($method === 'POST' ? 201 : 200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame([['actor' => 1, 'author' => 1, 'url' => 'https://example.com/rss', 'mode' => 'posts', 'written' => false]], $seen);
+    }
+
+    #[DataProvider('feedWrites')]
+    public function test_feed_saving_can_change_a_setting(string $method, string $path): void
+    {
+        $this->onFeedSaving(fn (FeedSaving $event) => $event->feed->setSetting('test.added', 'by listener'));
+
+        $response = $this->sendFeed($method, $path, ['url' => 'https://example.com/rss']);
+
+        $this->assertSame($method === 'POST' ? 201 : 200, $response->getStatusCode(), (string) $response->getBody());
+        $data = json_decode((string) $response->getBody(), true)['data'];
+        $this->assertSame('by listener', $data['attributes']['settings']['test']['added']);
+        $this->assertSame('by listener', Feed::query()->findOrFail($data['id'])->setting('test.added'));
+    }
+
+    #[DataProvider('feedWrites')]
+    public function test_feed_saving_can_refuse_the_write(string $method, string $path): void
+    {
+        $this->onFeedSaving(function (): void {
+            throw new ValidationException(['settings' => 'Refused by the listener.']);
+        });
+
+        $response = $this->sendFeed($method, $path, ['url' => 'https://example.com/rss'], $this->author(1));
+
+        $this->assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertStringContainsString('Refused by the listener.', (string) $response->getBody());
+        $feed = Feed::query()->sole();
+        $this->assertSame(self::FEED_URL, $feed->url);
+        $this->assertSame(2, $feed->user_id);
+    }
+
+    public function test_feed_saving_fires_when_only_the_publisher_changes(): void
+    {
+        $seen = [];
+        $this->onFeedSaving(function (FeedSaving $event) use (&$seen) {
+            $seen[] = [$event->feed->getOriginal('publisher'), $event->feed->publisher, $event->feed->user?->id];
+        });
+        $this->app();
+        Feed::query()->whereKey(1)->update(['publisher' => 'removed']);
+
+        $response = $this->sendFeed('PATCH', '/api/walsgit-feeder-feeds/1', ['publisher' => 'discussion']);
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame([['removed', 'discussion', 2]], $seen);
+    }
+
+    public function test_feed_saving_does_not_fire_for_a_run(): void
+    {
+        $fired = 0;
+        $this->onFeedSaving(function () use (&$fired) {
+            $fired++;
+        });
+        $this->mockFeedResponse();
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/fetch', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertNotNull(Feed::query()->findOrFail(1)->last_fetched_at);
+        $this->assertSame(0, $fired);
+    }
+
+    #[DataProvider('feedWrites')]
+    public function test_feed_saving_can_create_a_discussion(string $method, string $path): void
+    {
+        $this->onFeedSaving(function (FeedSaving $event) {
+            /** @var Discussion $discussion */
+            $discussion = resolve(JsonApi::class)
+                ->forResource(DiscussionResource::class)
+                ->forEndpoint('create')
+                ->process([
+                    'data' => [
+                        'attributes' => ['title' => 'Made by a listener', 'content' => 'Hello there'],
+                        'relationships' => ['tags' => ['data' => [['type' => 'tags', 'id' => '1']]]],
+                    ],
+                ], [], ['actor' => $event->feed->user]);
+
+            $event->feed->setSetting('test.discussion', $discussion->id);
+        });
+
+        $response = $this->sendFeed($method, $path, ['url' => 'https://example.com/rss', 'title' => 'My feed'], $this->author());
+
+        $this->assertSame($method === 'POST' ? 201 : 200, $response->getStatusCode(), (string) $response->getBody());
+        $discussion = Discussion::query()->sole();
+        $this->assertSame('Made by a listener', $discussion->title);
+        $this->assertSame(2, $discussion->user_id);
+
+        $data = json_decode((string) $response->getBody(), true)['data'];
+        $this->assertSame('walsgit-feeder-feeds', $data['type']);
+        $this->assertSame('My feed', $data['attributes']['title']);
+        $this->assertSame($discussion->id, $data['attributes']['settings']['test']['discussion']);
+
+        $feed = Feed::query()->findOrFail($data['id']);
+        $this->assertSame('https://example.com/rss', $feed->url);
+        $this->assertSame($discussion->id, $feed->setting('test.discussion'));
     }
 }
