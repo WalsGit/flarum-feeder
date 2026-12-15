@@ -12,6 +12,7 @@
 namespace Walsgit\Feeder\Tests\unit\Content;
 
 use Flarum\Testing\unit\TestCase;
+use s9e\TextFormatter\Configurator;
 use Walsgit\Feeder\Content\ContentConverter;
 
 class ContentConverterTest extends TestCase
@@ -142,5 +143,23 @@ class ContentConverterTest extends TestCase
         $this->assertSame('`x @admin`', $converter->toMarkdown('<code>x&#xE004; @admin</code>'));
         // Not an address: it would not be read as a link, so neither must "@" be left as it is.
         $this->assertSame('http:///\\@admin', $converter->excerpt('http:///@admin', 50));
+    }
+
+    public function test_block_syntax_at_the_start_is_shown_as_written(): void
+    {
+        $converter = new ContentConverter();
+
+        // The plugins Flarum uses for Markdown.
+        $configurator = new Configurator();
+        $configurator->rootRules->enableAutoLineBreaks();
+        $configurator->Escaper;
+        $configurator->Litedown;
+        ['parser' => $parser, 'renderer' => $renderer] = $configurator->finalize();
+        $render = fn (string $markdown): string => $renderer->render($parser->parse($markdown));
+
+        foreach (['10. Dix astuces', '3.5 millions', '# Title', '+ plus', '- minus'] as $text) {
+            $this->assertSame("<p>$text</p>", $render($converter->escapeMarkdown($text)));
+            $this->assertSame("<p><a href=\"https://e.com/\">$text</a></p>", $render((string) $converter->link($text, 'https://e.com/')));
+        }
     }
 }
