@@ -60,7 +60,6 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
     e.preventDefault();
 
     const { feed, item } = this.attrs;
-    const before = { published: feed.publishedItemCount(), failed: feed.failedItemCount(), pending: feed.pendingItemCount() };
     const params = new URLSearchParams();
     if (item) params.set('itemId', item.id()!);
     if (this.useItemDate) params.set('useItemDate', '1');
@@ -69,8 +68,10 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
 
     app
       .request<any>({ method: 'POST', url: `${app.forum.attribute('apiUrl')}/walsgit-feeder-feeds/${feed.id()}/publish-pending?${params}` })
-      .then(() => app.store.find('walsgit-feeder-feeds', feed.id()!, { include: 'user,latestItems.discussion' }))
-      .then(() => {
+      .then((payload) =>
+        app.store.find('walsgit-feeder-feeds', feed.id()!, { include: 'user,latestItems.discussion' }).then(() => payload.data.attributes.run)
+      )
+      .then(({ published, failed, filtered, gone }) => {
         this.hide();
 
         if (item) {
@@ -89,11 +90,6 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
           return;
         }
 
-        const published = feed.publishedItemCount() - before.published;
-        const failed = feed.failedItemCount() - before.failed;
-        const gone = feed.pendingItemCount();
-        // Refused by a filter at publication: no longer pending, neither published nor failed.
-        const filtered = before.pending - gone - published - failed;
         app.alerts.show({ type: failed || gone ? 'error' : 'success' }, [
           t('done_all', { published, failed }),
           filtered > 0 ? [' ', t('filtered_all', { count: filtered })] : null,

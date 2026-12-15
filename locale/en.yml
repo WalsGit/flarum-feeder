@@ -64,7 +64,7 @@ walsgit-feeder:
 
     items:
       title: "Items of {feed}"
-      help: List of the last 50 items imported from this feed.
+      help: List of the last 50 items imported from this feed. Unpublished items that are no longer in the feed are hidden.
       retry_button: Retry
       retry_done: The item was imported.
       retry_still_failed: The item failed again. See its error in the list.
@@ -105,7 +105,7 @@ walsgit-feeder:
       gone_one: The item is no longer in the feed, so it could not be published.
       filtered_one: "The item was filtered out when read again: {reason}"
       done_all: "{published, plural, one {# published} other {# published}}, {failed, plural, one {# failed} other {# failed}}."
-      gone_all: "{count, plural, one {# item is no longer in the feed: you can skip it} other {# items are no longer in the feed: you can skip them}}."
+      gone_all: "{count, plural, one {# item is no longer in the feed, so it was} other {# items are no longer in the feed, so they were}} not published."
       filtered_all: "{count, plural, one {# item was} other {# items were}} filtered out when read again."
 
     skip_items:

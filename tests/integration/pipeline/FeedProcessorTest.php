@@ -75,6 +75,28 @@ class FeedProcessorTest extends TestCase
     }
 
     /**
+     * The fixture feed without some of its items.
+     */
+    private function rssWithout(string ...$guids): Response
+    {
+        $xml = (string) $this->rss()->getBody();
+
+        foreach ($guids as $guid) {
+            $xml = (string) preg_replace('#<item>(?:(?!</item>).)*'.preg_quote($guid, '#').'(?:(?!</item>).)*</item>#s', '', $xml);
+        }
+
+        return new Response(200, [], $xml);
+    }
+
+    /**
+     * @return list<string> guids of the items hidden because they left the feed
+     */
+    private function goneItems(): array
+    {
+        return array_values(FeedItem::query()->whereNotNull('gone_at')->orderBy('guid')->pluck('guid')->all());
+    }
+
+    /**
      * @param array<string, mixed> $attributes
      */
     private function feed(array $attributes = []): Feed
@@ -405,6 +427,59 @@ class FeedProcessorTest extends TestCase
         $this->assertSame(0, $result->published);
         $this->assertSame(3, $result->gone);
         $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PENDING)->count());
+    }
+
+    public function test_unpublished_items_gone_from_the_feed_are_hidden_until_they_come_back(): void
+    {
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->processor([$this->rss()])->process($feed);
+        FeedItem::query()->where('guid', 'urn:example:2')->update(['status' => FeedItem::STATUS_SKIPPED]);
+
+        $this->processor([$this->rssWithout('urn:example:1', 'urn:example:2')])->process($feed, true);
+        $this->assertSame(['urn:example:1', 'urn:example:2'], $this->goneItems());
+        $this->assertSame(1, $feed->currentItems()->count());
+
+        // Back in the feed: shown again as they were, not imported as new items.
+        $result = $this->processor([$this->rss()])->process($feed, true);
+        $this->assertSame(0, $result->pending);
+        $this->assertSame([], $this->goneItems());
+        $this->assertSame(FeedItem::STATUS_SKIPPED, FeedItem::query()->where('guid', 'urn:example:2')->value('status'));
+    }
+
+    public function test_published_and_filtered_items_gone_from_the_feed_stay_visible(): void
+    {
+        $feed = $this->feed();
+        $this->processor([$this->rss()])->process($feed);
+        FeedItem::query()->where('guid', 'urn:example:2')->update(['status' => FeedItem::STATUS_FILTERED]);
+
+        $this->processor([$this->rssWithout('urn:example:1', 'urn:example:2')])->process($feed, true);
+
+        $this->assertSame([], $this->goneItems());
+    }
+
+    public function test_an_unread_or_empty_feed_hides_nothing(): void
+    {
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->processor([$this->rss()])->process($feed);
+
+        $empty = $this->rssWithout('urn:example:1', 'urn:example:2', 'urn:example:3');
+        $this->processor([$empty])->process($feed, true);
+        $this->processor([new Response(304)])->process($feed);
+        $this->processor([new Response(500)])->process($feed);
+
+        $this->assertSame([], $this->goneItems());
+    }
+
+    public function test_an_item_found_gone_when_publishing_is_hidden(): void
+    {
+        $feed = $this->feed(['auto_publish' => false]);
+        $this->processor([$this->rss()])->process($feed);
+
+        $result = $this->processor([$this->rssWithout('urn:example:1')])->publishPending($feed);
+
+        $this->assertSame(2, $result->published);
+        $this->assertSame(1, $result->gone);
+        $this->assertSame(['urn:example:1'], $this->goneItems());
     }
 
     public function test_a_manual_feed_keeps_all_items_of_its_first_run_pending(): void

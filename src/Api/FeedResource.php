@@ -27,6 +27,7 @@ use Tobyz\JsonApiServer\Context;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
+use Walsgit\Feeder\Pipeline\FeedRunResult;
 use Walsgit\Feeder\Pipeline\FeedSchedule;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
 use Walsgit\Feeder\Settings\SettingsValidator;
@@ -61,10 +62,10 @@ class FeedResource extends AbstractDatabaseResource
     {
         // Counts in the same query: no extra query per feed in the admin list.
         $query->withCount([
-            'items',
-            'items as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
+            'currentItems as items_count',
+            'currentItems as failed_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_FAILED),
             'items as published_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PUBLISHED),
-            'items as pending_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PENDING),
+            'currentItems as pending_items_count' => fn (Builder $q) => $q->where('status', FeedItem::STATUS_PENDING),
             // discussion_id is nulled when the discussion is deleted: these still exist.
             'items as discussions_count' => fn (Builder $q) => $q->whereNotNull('discussion_id'),
         ]);
@@ -91,7 +92,7 @@ class FeedResource extends AbstractDatabaseResource
                     $feed = $context->model;
                     $this->assertEnabled($feed);
 
-                    $failed = $feed->items()->where('status', FeedItem::STATUS_FAILED);
+                    $failed = $feed->currentItems()->where('status', FeedItem::STATUS_FAILED);
                     $itemId = $context->queryParam('itemId');
 
                     if ($itemId !== null) {
@@ -124,6 +125,8 @@ class FeedResource extends AbstractDatabaseResource
                         if ($result->error !== null) {
                             throw new ValidationException(['feed' => "The feed could not be read: $result->error"]);
                         }
+
+                        return $result;
                     });
                 }),
             // Manual publishing: the pending items (or only `?itemId=ID`) will not be published (unless one by one later).
@@ -134,7 +137,7 @@ class FeedResource extends AbstractDatabaseResource
                     /** @var Feed $feed */
                     $feed = $context->model;
                     $itemId = $context->queryParam('itemId');
-                    $skipped = $feed->items()
+                    $skipped = $feed->currentItems()
                         ->where('status', FeedItem::STATUS_PENDING)
                         ->when($itemId !== null, fn ($query) => $query->whereKey((int) $itemId))
                         ->update(['status' => FeedItem::STATUS_SKIPPED]);
@@ -180,7 +183,10 @@ class FeedResource extends AbstractDatabaseResource
     }
 
     /**
-     * Runs $work on an enabled feed while no other request works on it, then returns the feed with fresh counts.
+     * Runs $work on an enabled feed while no other request works on it, then returns the feed with fresh
+     * counts and the result of the run (`run` attribute).
+     *
+     * @param callable(): FeedRunResult $work
      */
     private function locked(Feed $feed, FlarumContext $context, callable $work): Feed
     {
@@ -193,12 +199,15 @@ class FeedResource extends AbstractDatabaseResource
         }
 
         try {
-            $work();
+            $result = $work();
         } finally {
             $lock->release();
         }
 
-        return $this->query($context)->findOrFail($feed->id);
+        /** @var Feed $fresh */
+        $fresh = $this->query($context)->findOrFail($feed->id);
+
+        return $fresh->setAttribute('run_result', $result);
     }
 
     /**
@@ -288,22 +297,36 @@ class FeedResource extends AbstractDatabaseResource
             Schema\Str::make('lastError')->property('last_error')->nullable(),
             Schema\Integer::make('errorCount')->property('error_count'),
             Schema\Integer::make('itemCount')
-                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('items_count') ?? $feed->items()->count())),
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('items_count') ?? $feed->currentItems()->count())),
             Schema\Integer::make('failedItemCount')
-                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_FAILED)->count())),
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('failed_items_count') ?? $feed->currentItems()->where('status', FeedItem::STATUS_FAILED)->count())),
             Schema\Integer::make('publishedItemCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('published_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_PUBLISHED)->count())),
             Schema\Integer::make('pendingItemCount')
-                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('pending_items_count') ?? $feed->items()->where('status', FeedItem::STATUS_PENDING)->count())),
+                ->get(fn (Feed $feed) => (int) ($feed->getAttribute('pending_items_count') ?? $feed->currentItems()->where('status', FeedItem::STATUS_PENDING)->count())),
             Schema\Integer::make('discussionCount')
                 ->get(fn (Feed $feed) => (int) ($feed->getAttribute('discussions_count') ?? $feed->items()->whereNotNull('discussion_id')->count())),
             Schema\DateTime::make('createdAt')->property('created_at'),
+            // What the run just did, in the responses of `fetch`, `retry-failed` and `publish-pending` only.
+            Schema\Arr::make('run')
+                ->nullable()
+                ->get(function (Feed $feed) {
+                    $result = $feed->getAttribute('run_result');
+
+                    return $result instanceof FeedRunResult ? [
+                        'published' => $result->published,
+                        'pending' => $result->pending,
+                        'failed' => $result->failed,
+                        'filtered' => $result->filtered,
+                        'gone' => $result->gone,
+                    ] : null;
+                }),
 
             // The last 50 imported items, for the admin items page (include=latestItems.discussion).
             Schema\Relationship\ToMany::make('latestItems')
                 ->type('walsgit-feeder-items')
                 ->includable()
-                ->get(fn (Feed $feed) => $feed->items()->orderByDesc('id')->limit(50)->get()->all()),
+                ->get(fn (Feed $feed) => $feed->currentItems()->orderByDesc('id')->limit(50)->get()->all()),
 
             // Optional: a feed without an author publishes as the default author.
             Schema\Relationship\ToOne::make('user')

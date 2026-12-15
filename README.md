@@ -54,7 +54,7 @@ In the admin panel, open **Feeder** and click **Add a feed**. Only the URL is re
 On the first fetch of a feed:
 
 - With automatic publishing (the default) and **Publish future items only** (the default) selected, the items already in the feed are not published; only the next ones will be. Turn that option off to also publish a select number of the newest current items.
-- With manual publishing selected, the items wait in the feed's item list, pending your action to publish or skip them.
+- With manual publishing selected, the items wait in the feed's item list, pending your action to publish or skip them. Unpublished items that leave the source feed can no longer be published: they are hidden, and shown again if they come back.
 
 You can set a specific user as author of the discussions created for that feed, but if none is provided, the general default author set in the **Settings** tab will be used (the main admin will be the ultimate fallback). The author's permissions apply: they must be allowed to start discussions in the feed's selected tags, and approval rules apply to their discussions.
 
