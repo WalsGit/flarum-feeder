@@ -24,11 +24,13 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Walsgit\Feeder\Event\BeforePublish;
 use Walsgit\Feeder\Event\FeedItemFiltering;
+use Walsgit\Feeder\Extend\Feeder;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Http\FeedFetcher;
 use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
+use Walsgit\Feeder\Tests\integration\CheckedPublisher;
 
 class FeedProcessorTest extends TestCase
 {
@@ -261,6 +263,58 @@ class FeedProcessorTest extends TestCase
         $feed->refresh();
         $this->assertStringContainsString('Unknown publisher', (string) $feed->last_error);
         $this->assertSame(1, $feed->error_count);
+    }
+
+    public function test_a_publisher_can_refuse_the_run_before_the_feed_is_read(): void
+    {
+        $this->extend((new Feeder())->publisher(CheckedPublisher::class));
+        CheckedPublisher::reset('The target is locked.');
+
+        // No response to give: reading the feed would end in another error.
+        $feed = $this->feed(['publisher' => 'checked', 'etag' => '"v0"', 'last_modified' => 'Mon, 01 Dec 2025 00:00:00 GMT']);
+        $result = $this->processor([])->process($feed);
+
+        $this->assertSame('The target is locked.', $result->error);
+        $this->assertSame([2], CheckedPublisher::$checkedAs, 'Checked once, as the feed author.');
+        $this->assertSame(0, FeedItem::query()->count());
+
+        $feed->refresh();
+        $this->assertSame('The target is locked.', $feed->last_error);
+        $this->assertSame(1, $feed->error_count);
+        $this->assertSame('"v0"', $feed->etag);
+        $this->assertSame('Mon, 01 Dec 2025 00:00:00 GMT', $feed->last_modified);
+
+        CheckedPublisher::reset();
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        $this->assertNull($result->error);
+        $this->assertSame(3, $result->published);
+        $this->assertNull($feed->refresh()->last_error);
+        $this->assertSame(0, $feed->error_count);
+    }
+
+    public function test_a_refusing_publisher_does_not_stop_a_manual_feed_from_collecting(): void
+    {
+        $this->extend((new Feeder())->publisher(CheckedPublisher::class));
+        CheckedPublisher::reset('The target is locked.');
+
+        $feed = $this->feed(['publisher' => 'checked', 'auto_publish' => false]);
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        $this->assertNull($result->error);
+        $this->assertSame(3, $result->pending);
+        $this->assertSame([], CheckedPublisher::$checkedAs);
+
+        // Publishing them needs the target.
+        $result = $this->processor([])->publishPending($feed);
+
+        $this->assertSame('The target is locked.', $result->error);
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PENDING)->count());
+        $this->assertNull($feed->refresh()->last_error);
+
+        CheckedPublisher::reset();
+        $this->assertSame(3, $this->processor([$this->rss()])->publishPending($feed)->published);
+        $this->assertSame([2], CheckedPublisher::$checkedAs);
     }
 
     public function test_fetch_errors_are_recorded_on_the_feed(): void

@@ -23,7 +23,7 @@ walsgit-feeder:
       fetch_done_manual: "Flux récupéré : {pending, plural, one {# nouvel article} other {# nouveaux articles}} à publier, {failed, plural, one {# en échec} other {# en échec}}."
       pending_items: "{count, plural, one {# en attente de publication} other {# en attente de publication}}"
       retry_button: Relancer les articles en échec
-      fetch_failed: "Le flux n'a pas pu être récupéré : {error}"
+      fetch_failed: "Le passage du flux a échoué : {error}"
       edit_button: Modifier
       delete_button: Supprimer
       items_button: Articles importés
@@ -68,7 +68,7 @@ walsgit-feeder:
       retry_done: L'article a été importé.
       retry_still_failed: L'article a encore échoué. Son erreur est affichée dans la liste.
       retry_gone: L'article n'est plus dans le flux, il n'a pas pu être réimporté.
-      retry_failed: "Le flux n'a pas pu être récupéré : {error}"
+      retry_failed: "Le passage du flux a échoué : {error}"
       publish_button: Publier
       publish_all_button: "Tout publier ({count, plural, one {# en attente} other {# en attente}})"
       skip_button: Ignorer

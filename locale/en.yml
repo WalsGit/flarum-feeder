@@ -23,7 +23,7 @@ walsgit-feeder:
       fetch_done_manual: "Feed fetched: {pending, plural, one {# new item} other {# new items}} to publish, {failed, plural, one {# failed} other {# failed}}."
       pending_items: "{count, plural, one {# pending publication} other {# pending publication}}"
       retry_button: Retry the failed items
-      fetch_failed: "The feed could not be fetched: {error}"
+      fetch_failed: "The feed run failed: {error}"
       edit_button: Edit
       delete_button: Delete
       items_button: Imported items
@@ -68,7 +68,7 @@ walsgit-feeder:
       retry_done: The item was imported.
       retry_still_failed: The item failed again. See its error in the list.
       retry_gone: The item is no longer in the feed, so it could not be imported again.
-      retry_failed: "The feed could not be fetched: {error}"
+      retry_failed: "The feed run failed: {error}"
       publish_button: Publish
       publish_all_button: "Publish all ({count, plural, one {# pending} other {# pending}})"
       skip_button: Skip

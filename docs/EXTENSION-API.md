@@ -17,7 +17,8 @@ Namespace prefix below: `Walsgit\Feeder`.
 For each feed run:
 
 ```
-fetch (conditional GET) → parse → normalize to FeedItemData
+ChecksFeed::check()            (automatic feeds, if the publisher implements it)
+  → fetch (conditional GET) → parse → normalize to FeedItemData
   → skip known guid_hash
   → hide the unpublished items no longer in the feed, show again those that came back (gone_at)
   → first run only: keep the newest first_run_max_items (automatic feeds: at most initial_items of them); store the older ones as skipped (no events)
@@ -174,7 +175,7 @@ It is not part of a feed run. In a listener:
 - Flarum setting `walsgit-feeder.first_run_max_items` (default `50`): entries kept at a feed's first run, newest first; older ones are stored as `skipped`.
 - Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
 - Flarum setting `walsgit-feeder.backoff_max_hours` (default `24`, `0` = no backoff): after a failed run, the next one waits the feed's interval × 2^(`error_count` − 1), capped at this delay (never less than the interval). A successful run resets `error_count` and the normal interval.
-- Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, no author at all), not failed items.
+- Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, no author at all, run refused by the publisher), not failed items.
 - Flarum setting `walsgit-feeder.default_user_id` (default empty = the main admin, the oldest member of the Admin group): publishes for feeds without an author, or whose author was deleted. `Pipeline\FeedAuthor::for(Feed)` resolves the author of a feed.
 - Flarum setting `walsgit-feeder.error_log` (default `false`): writes one line per failed run and per failed item to `storage/logs/walsgit-feeder/feeder-errors-YYYY-MM-DD.log` (`Log\FeedLogger`); the 15 most recent files are kept.
 - Runs are started by `php flarum feeder:fetch` (scheduled every 5 minutes; needs the `php flarum schedule:run` cron). With a queue configured, each feed runs in its own `Job\FetchFeedJob`.
@@ -206,6 +207,36 @@ They tell which discussions the feed created: those whose first post is `postId`
 Throw `Publisher\PublishException` (any exception works; this one is meant for readable messages).
 
 Publishers must create content through Flarum's internal API (`Flarum\Api\JsonApi`), as the given actor, never by direct database writes.
+
+### `Publisher\ChecksFeed` interface (draft, optional)
+
+Implement it next to `Publisher` to refuse a whole run when the target cannot be used (a locked discussion, for example), instead of letting every item fail:
+
+```php
+interface ChecksFeed
+{
+    /** Throw a PublishException to stop the run before the feed is read. */
+    public function check(Feed $feed, User $actor): void;
+}
+```
+
+It is called once the publisher and the author (`$actor`) are resolved, before the feed is read:
+
+- on each run of an automatic feed, `retry-failed` included;
+- on `publish-pending`, when there are items to publish.
+
+The runs of a manual feed do not call it: they only store items.
+
+- It must not create or change anything.
+- `check()` and each `publish()` run on different instances of the publisher: keep no state between them.
+- `publish()` must keep its own checks: the target may change during the run.
+
+Any exception refuses the run:
+
+- **Run:** no item is stored, `etag` and `last_modified` are kept, and the message goes to the feed's `last_error`. It counts in `error_count` (longer and longer delay, `disable_after_errors`), even when the feed has no new item. With `retry-failed`, the failed items are kept.
+- **`publish-pending`:** the response is a 422 with the message, the items keep their status and nothing is recorded on the feed.
+
+Once the target can be used again, the feed resumes at its next planned run, or with `fetch`. Items that left the feed meanwhile are never imported. If the feed has no item stored yet, that run is its first one: `future_items_only` and `initial_items` apply to what the feed holds then.
 
 ### `Publisher\DiscussionPublisher` (draft)
 
@@ -250,8 +281,8 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 
 - `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, with all their replies, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed). A discussion is created by the feed when its first post is the post of one of the feed's items (`discussions.first_post_id` = the item's `post_id`, see `PublishResult`). Discussions where the feed only replied are always kept, with the feed's replies.
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
-- `POST /{id}/retry-failed`: forgets the feed's failed items, then runs it like `fetch`: the ones still in the feed are imported again. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
-- `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status and are hidden (`run.gone` tells how many). 422 if the feed cannot be read or is disabled.
+- `POST /{id}/retry-failed`: runs the feed like `fetch` and, once it is read, forgets its failed items: the ones still in the feed are imported again. When the run is refused or the feed cannot be read, they are kept. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
+- `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status and are hidden (`run.gone` tells how many). 422 if the publisher refuses the run (`ChecksFeed`), if the feed cannot be read or if it is disabled.
 - `POST /{id}/skip-pending`: marks the feed's pending items `skipped`, or only `?itemId=ID` (422 if it is not a pending item of this feed). A skipped item is only published if an admin publishes it on its own.
 - Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `autoPublish`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
 - Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist, same rule as `DELETE`: each one counted once, those where the feed only replied left out), `createdAt`, `run` (what the run just did: `published`, `pending`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
