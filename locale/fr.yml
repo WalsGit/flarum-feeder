@@ -42,7 +42,7 @@ walsgit-feeder:
       tags_label: Tags
       tags_help: Choisissez les tags dans lesquels les discussions de ce flux seront publiées. L'auteur choisi doit avoir le droit d'y lancer des discussions.
       no_tags_warning: "Attention : votre forum exige un tag principal sur chaque discussion (voir les réglages de l'extension Tags). Sans tag principal, les articles de ce flux ne pourront pas être publiés."
-      publisher_label: Publier en tant que
+      publisher_label: Publier les articles du flux en tant que
       interval_label: Intervalle de récupération (minutes)
       interval_help: Laissez vide pour utiliser l'intervalle par défaut (minimum 5).
       future_items_only_label: Publier uniquement les futurs articles
@@ -89,7 +89,7 @@ walsgit-feeder:
       back_button: Retour aux flux
 
     publishers:
-      discussion: Une discussion par article
+      discussion: une nouvelle discussion
 
     publish_items:
       title: Publier
