@@ -14,6 +14,7 @@ namespace Walsgit\Feeder\Tests\unit\Parser;
 use Flarum\Testing\unit\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Walsgit\Feeder\Data\FeedItemData;
+use Walsgit\Feeder\Data\FeedItemMedia;
 use Walsgit\Feeder\Parser\FeedParseException;
 use Walsgit\Feeder\Parser\FeedParser;
 
@@ -57,6 +58,116 @@ class FeedParserTest extends TestCase
         $this->assertSame('https://example.com/thumb.jpg', $thumbnail->imageUrl);
         $this->assertSame('https://example.com/uploads/a.webp?w=1&h=2', $inline->imageUrl, 'The first http(s) image of the description.');
         $this->assertNull($none->imageUrl);
+    }
+
+    /**
+     * @return list<array{string, string, ?string}> kind, url, MIME type
+     */
+    private function media(FeedItemData $item): array
+    {
+        return array_map(fn (FeedItemMedia $media) => [$media->kind, $media->url, $media->mimeType], $item->media);
+    }
+
+    /**
+     * @param list<array{string, string, ?string}> $expected
+     */
+    #[DataProvider('mediaSources')]
+    public function test_media_are_read_from_each_source(string $guid, array $expected): void
+    {
+        $items = array_column($this->parse('media.xml'), null, 'guid');
+
+        $this->assertSame($expected, $this->media($items[$guid]));
+    }
+
+    /**
+     * @return iterable<string, array{string, list<array{string, string, ?string}>}>
+     */
+    public static function mediaSources(): iterable
+    {
+        yield 'all the enclosures' => ['enclosures', [
+            ['audio', 'https://example.com/episode', 'audio/mpeg'],
+            ['video', 'https://example.com/clip.MP4?x=1', 'application/octet-stream'],
+            ['image', 'https://example.com/photo.jpg', null],
+            ['file', 'https://example.com/doc.pdf', 'application/pdf'],
+        ]];
+        yield 'Media RSS, in a group or not' => ['media-rss', [
+            ['video', 'https://example.com/stream', null],
+            ['audio', 'https://example.com/sound', 'audio/ogg'],
+            ['image', 'https://example.com/small.jpg?width=140', null],
+            ['image', 'https://example.com/thumb', null],
+            ['image', 'https://example.com/group-thumb.jpg', null],
+        ]];
+        yield 'media:player of a media:content without URL (Vimeo)' => ['player', [
+            ['video', 'https://player.vimeo.com/video/123?h=abc', null],
+            ['image', 'https://example.com/vimeo.jpg', null],
+        ]];
+        yield 'a thumbnail is always an image' => ['thumbnail', [
+            ['image', 'https://example.com/preview.mp4', null],
+        ]];
+        yield 'HTML tags' => ['html', [
+            ['image', 'https://example.com/inline.png', null],
+            ['video', 'https://example.com/movie', null],
+            ['image', 'https://example.com/poster.jpg', null],
+            ['video', 'https://example.com/a.webm', 'video/webm'],
+            ['video', 'https://example.com/a.mp4', 'video/mp4'],
+            ['audio', 'https://example.com/a.ogg', null],
+            ['image', 'https://example.com/picture.jpg', null],
+        ]];
+        yield 'iframes of known video players only' => ['iframes', [
+            ['video', 'https://www.youtube.com/embed/abc?rel=0', null],
+            ['video', 'https://www.youtube-nocookie.com/embed/def', null],
+            ['video', 'https://player.vimeo.com/video/123', null],
+            ['video', 'https://www.dailymotion.com/embed/video/x1', null],
+        ]];
+        yield 'duplicates: the first wins, unless its kind was unknown' => ['duplicates', [
+            ['video', 'https://example.com/v/1#t=10', null],
+            ['image', 'https://example.com/a.jpg', 'image/jpeg'],
+        ]];
+        yield 'only http(s) URLs' => ['unsafe', []];
+        yield 'no media' => ['none', []];
+    }
+
+    public function test_atom_enclosures_content_and_summary_give_media(): void
+    {
+        [$item] = $this->parse('media-atom.xml');
+
+        $this->assertSame([
+            ['audio', 'https://example.com/episode.mp3', 'audio/mpeg'],
+            ['file', 'https://example.com/notes.pdf', 'application/pdf'],
+            ['image', 'https://example.com/content.jpg', null],
+            ['image', 'https://example.com/summary.jpg', null],
+        ], $this->media($item));
+    }
+
+    public function test_a_youtube_entry_is_a_video_although_announced_as_flash(): void
+    {
+        [$item] = $this->parse('youtube.xml');
+
+        $this->assertSame([
+            ['video', 'https://www.youtube.com/v/abcdefghijk?version=3', 'application/x-shockwave-flash'],
+            ['image', 'https://i2.ytimg.com/vi/abcdefghijk/hqdefault.jpg', null],
+        ], $this->media($item));
+        $this->assertSame('https://i2.ytimg.com/vi/abcdefghijk/hqdefault.jpg', $item->imageUrl);
+    }
+
+    public function test_the_media_cap_of_a_kind_never_hides_another_kind(): void
+    {
+        $images = implode('', array_map(fn (int $i) => "<img src=\"/$i.jpg\">", range(1, 30)));
+        $xml = '<rss version="2.0"><channel><title>t</title><item><title>i</title><guid>g</guid>'
+            ."<description><![CDATA[$images<video src=\"/v.mp4\"></video>]]></description></item></channel></rss>";
+
+        [$item] = (new FeedParser())->parse($xml, 'https://example.com/feed');
+
+        $kinds = array_count_values(array_column($item->media, 'kind'));
+        $this->assertSame(['image' => FeedParser::MAX_MEDIA_PER_KIND, 'video' => 1], $kinds);
+        $this->assertSame('https://example.com/1.jpg', $item->media[0]->url);
+    }
+
+    public function test_media_do_not_change_the_content_hash(): void
+    {
+        $item = array_column($this->parse('media.xml'), null, 'guid')['enclosures'];
+
+        $this->assertSame(hash('sha256', "Enclosures\n"), $item->contentHash);
     }
 
     public function test_rss1_is_supported(): void

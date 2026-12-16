@@ -22,6 +22,7 @@ final class FeedItemData
 {
     /**
      * @param list<string> $categories
+     * @param list<FeedItemMedia> $media
      */
     public function __construct(
         public readonly string $guid,
@@ -36,6 +37,7 @@ final class FeedItemData
         public readonly ?DateTimeImmutable $publishedAt,
         public readonly ?DateTimeImmutable $updatedAt,
         public readonly string $contentHash,
+        public readonly array $media = [],
     ) {
     }
 }
