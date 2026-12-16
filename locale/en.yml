@@ -42,7 +42,7 @@ walsgit-feeder:
       tags_label: Tags
       tags_help: Choose the tags in which discussions from this feed will be published. The selected author must be allowed to start discussions in them.
       no_tags_warning: Note that your forum requires a primary tag on each discussion (See Tags extension settings). Without one, the items of this feed will fail to publish.
-      publisher_label: Publish as
+      publisher_label: Publish feed items as
       interval_label: Fetch interval (minutes)
       interval_help: Leave empty to use the default interval (minimum 5).
       future_items_only_label: Publish future items only
@@ -89,7 +89,7 @@ walsgit-feeder:
       back_button: Back to the feeds
 
     publishers:
-      discussion: One discussion per item
+      discussion: a new discussion
 
     publish_items:
       title: Publish

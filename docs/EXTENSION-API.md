@@ -270,7 +270,7 @@ extend(EditFeedPage.prototype, 'fields', function (items) {
 });
 ```
 
-- `fields(): ItemList<Mithril.Children>`: core fields use priorities 100 (URL) down to 10 (enabled toggle); leave gaps for others.
+- `fields(): ItemList<Mithril.Children>`: the form fields, see [Core fields](#core-fields) for their keys and priorities.
 - `settings(namespace): object`: a reactive object for that namespace, sent back as `settings[namespace]` on save. After a successful save it is **replaced** by a new object holding the settings returned by the server, including those changed by a `FeedSaving` listener: call `settings(namespace)` on every render and do not keep the reference. After a failed save the admin's input is kept. Keys added by the server are sent back on the next save, so the namespace's validator must accept them.
 - `data(): object` may be extended to add attributes to the save request.
 - Values an extension can read, **read-only** (do not write to them, even though some are streams):
@@ -278,7 +278,40 @@ extend(EditFeedPage.prototype, 'fields', function (items) {
   - `feedTitle(): string`: the title currently typed, untrimmed (`''` when empty).
   - `feed: Feed`: the edited feed, with its last saved values. `feed.exists` is `false` for a new feed. After a new feed is saved, `feed` is another instance: do not keep the reference either.
 - Only `settings` is read again after a save. If a `FeedSaving` listener changes another attribute, such as the title or the publisher, the open form keeps the admin's value and sends it back on the next save.
-- The publisher select lists every registered publisher (labels from the locale key `<extension-id>.admin.publishers.<key>`).
+- The publisher select lists every registered publisher (labels from the locale key `<extension-id>.admin.publishers.<key>`). The option completes the field label "Publish feed items as", so write it in lower case: "a new discussion".
+
+### Core fields
+
+Keys of the items in `fields()`:
+
+| Key | Priority | Shown |
+|---|---|---|
+| `url` | 100 | Always |
+| `title` | 90 | Always |
+| `author` | 80 | Always |
+| `tags` | 70 | If `flarum/tags` is enabled |
+| `publisher` | 60 | If more than one publisher is registered |
+| `interval` | 50 | Always |
+| `autoPublish` | 47 | Always |
+| `futureItemsOnly` | 45 | If automatic publishing is on and the feed is new or has no items yet |
+| `fullContent` | 40 | Always |
+| `useItemDate` | 30 | If automatic publishing is on |
+| `enabled` | 10 | Always |
+| `submit` | -10 | Always (the form buttons) |
+
+An extension can remove a field with `items.remove(key)`, which does nothing when the field is not there. Some fields are conditional: check `items.has(key)` before `get()`, `setContent()` or `setPriority()`, which throw an error on a missing key.
+
+Removing a field **does not change the value sent on save**: the form still sends the value it holds (the saved one, or the default one for a new feed). To send another value, set it by extending `data()`:
+
+```ts
+extend(EditFeedPage.prototype, 'fields', function (items) {
+  if (this.publisher() === 'my-publisher') items.remove('useItemDate');
+});
+
+extend(EditFeedPage.prototype, 'data', function (data) {
+  if (this.publisher() === 'my-publisher') data.useItemDate = false;
+});
+```
 
 ## Planned hooks (not implemented yet)
 
