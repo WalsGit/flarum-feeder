@@ -12,6 +12,7 @@ Namespace prefix below: `Walsgit\Feeder`.
 - Renaming or removing a hook, changing a signature, or changing when a hook fires is a **breaking change**: major version, changelog entry, and an update of this file in the same commit.
 - Each part below lists its stability: `draft`, `stable` or `planned`. It applies to the whole section unless a line says otherwise.
 - A `draft` type in a `stable` signature (such as `FeedItem` in `Publisher::publish()`) does not make that signature draft: it keeps receiving that type, only the type's own members may change.
+- When a `draft` section also mentions a `stable` hook (such as `ChecksFeed` in the pipeline), the hook's own section applies.
 
 ## Processing pipeline (draft)
 
@@ -243,7 +244,7 @@ They tell which discussions the feed created: those whose first post is `postId`
 
 Throw it from `publish()` to mark the item as failed. Any exception works; this one is meant for readable messages: `new PublishException('The target discussion is locked.')`.
 
-### `Publisher\ChecksFeed` interface (draft, optional)
+### `Publisher\ChecksFeed` interface (stable, optional)
 
 Implement it next to `Publisher` to refuse a whole run when the target cannot be used (a locked discussion, for example), instead of letting every item fail:
 
@@ -269,9 +270,9 @@ The runs of a manual feed do not call it: they only store items.
 Any exception refuses the run:
 
 - **Run:** no item is stored, `etag` and `last_modified` are kept, and the message goes to the feed's `last_error`. It counts in `error_count` (longer and longer delay, `disable_after_errors`), even when the feed has no new item. With `retry-failed`, the failed items are kept.
-- **`publish-pending`:** the response is a 422 with the message, the items keep their status and nothing is recorded on the feed.
+- **`publish-pending`:** the response is a 422 whose text contains the message, the items keep their status and nothing is recorded on the feed.
 
-Once the target can be used again, the feed resumes at its next planned run, or with `fetch`. Items that left the feed meanwhile are never imported. If the feed has no item stored yet, that run is its first one: `future_items_only` and `initial_items` apply to what the feed holds then.
+Once the target can be used again, the feed resumes at its next planned run, or with `fetch` (if `disable_after_errors` disabled it, an admin must enable it again first). Items that left the feed meanwhile are never imported. If the feed has no item stored yet, that run is its first one: `future_items_only` and `initial_items` apply to what the feed holds then.
 
 ### `Publisher\DiscussionPublisher` (stable)
 
@@ -387,7 +388,7 @@ extend(EditFeedPage.prototype, 'data', function (data) {
 });
 ```
 
-## Publish window (ItemList) (draft)
+## Publish window (ItemList) (stable)
 
 The window in which an admin confirms a manual publication (`PublishItemsModal`, for one item or all pending ones) builds its content from an `ItemList` too. An extension whose publisher ignores `$payload->date` can remove the date choice, for example:
 
@@ -409,7 +410,7 @@ extend(PublishItemsModal.prototype, 'fields', function (items) {
 | `submit` | -10 | The publish button |
 
 - Without the `date` field, the items are published with the current date (`$payload->date` is `null`).
-- Values an extension can read, **read-only**: `attrs.feed` (the feed, with its saved values: `attrs.feed.publisher()` is its publisher's key) and `attrs.item` (the item to publish, `undefined` when all pending items are published).
+- Values an extension can read, **read-only**: `attrs.feed` (the feed, with its saved values: `attrs.feed.publisher()` is its publisher's key) and `attrs.item` (the item to publish, `undefined` when all pending items are published). Other members of these two models are not part of the contract.
 - A field added here is only displayed: its value is not sent with the publication.
 
 ## Planned hooks (not implemented yet)
