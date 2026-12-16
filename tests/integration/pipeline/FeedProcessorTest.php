@@ -239,6 +239,25 @@ class FeedProcessorTest extends TestCase
         $this->assertTrue(Discussion::query()->where('title', '[Feed] Relative link')->exists());
     }
 
+    public function test_an_item_with_only_a_title_is_published_with_its_title_escaped(): void
+    {
+        $seen = null;
+        $this->extend((new Extend\Event())->listen(BeforePublish::class, function (BeforePublish $event) use (&$seen) {
+            $seen = $event->payload->content;
+        }));
+
+        $xml = '<rss version="2.0"><channel><title>T</title><link>https://example.com</link><description>D</description>'
+            .'<item><guid isPermaLink="false">title-only</guid><title>@newsbot says *hello*</title></item></channel></rss>';
+        $result = $this->processor([new Response(200, [], $xml)])->process($this->feed());
+
+        $this->assertSame(1, $result->published, (string) FeedItem::query()->value('error'));
+        $this->assertSame('@newsbot says *hello*', $seen, 'Publishers get the title as it is.');
+
+        $discussion = Discussion::query()->firstOrFail();
+        $this->assertSame('@newsbot says *hello*', $discussion->title);
+        $this->assertSame('\\@newsbot says \\*hello\\*', $discussion->firstPost?->content, 'No mention, no formatting.');
+    }
+
     public function test_items_fail_when_the_author_may_not_post_in_the_tag(): void
     {
         $result = $this->processor([$this->rss()])->process($this->feed(['tag_ids' => [2]]));

@@ -19,6 +19,7 @@ use Flarum\Discussion\Discussion;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Post\Post;
 use Throwable;
+use Walsgit\Feeder\Content\ContentConverter;
 use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
@@ -32,6 +33,7 @@ class DiscussionPublisher implements Publisher
     public function __construct(
         private readonly JsonApi $api,
         private readonly ExtensionManager $extensions,
+        private readonly ContentConverter $converter,
     ) {
     }
 
@@ -58,7 +60,8 @@ class DiscussionPublisher implements Publisher
                     'data' => [
                         'attributes' => [
                             'title' => $payload->title,
-                            'content' => $payload->content,
+                            // An item with nothing but a title has that plain text as its content.
+                            'content' => $payload->content === $payload->title ? $this->converter->escapeMarkdown($payload->title) : $payload->content,
                         ],
                         'relationships' => $relationships,
                     ],

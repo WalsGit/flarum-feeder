@@ -71,7 +71,7 @@ What a publisher will publish. Built by the free extension from the feed and the
 | Property | Type | Notes |
 |---|---|---|
 | `title` | `string` | Discussion title. |
-| `content` | `string` | **Markdown**, already sanitized. If you set it from feed HTML, run it through `Content\ContentConverter` first. |
+| `content` | `string` | **Markdown**, already sanitized. If you set it from feed HTML, run it through `Content\ContentConverter` first. Exception: when the item has no text, no image and no link, `content` is equal to `title`, which is plain text. A publisher must then escape it (`ContentConverter::escapeMarkdown()`), as `DiscussionPublisher` does: a `@name` in it could notify a member. |
 | `tagIds` | `int[]` | From the feed. Ignored when `flarum/tags` is disabled. |
 | `actor` | `User` | The feed's author, or the default author when the feed has none (`Pipeline\FeedAuthor`). Permission checks run as this user. |
 | `meta` | `array` | Free-form, namespaced keys (`pro.*`), for data passed between listeners and the publisher. Not persisted. |
