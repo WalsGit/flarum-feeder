@@ -22,6 +22,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
+use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Event\BeforePublish;
 use Walsgit\Feeder\Event\FeedItemFiltering;
 use Walsgit\Feeder\Extend\Feeder;
@@ -30,6 +31,7 @@ use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Http\FeedFetcher;
 use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
+use Walsgit\Feeder\Publisher\DiscussionPublisher;
 use Walsgit\Feeder\Tests\integration\CheckedPublisher;
 
 class FeedProcessorTest extends TestCase
@@ -256,6 +258,41 @@ class FeedProcessorTest extends TestCase
         $discussion = Discussion::query()->firstOrFail();
         $this->assertSame('@newsbot says *hello*', $discussion->title);
         $this->assertSame('\\@newsbot says \\*hello\\*', $discussion->firstPost?->content, 'No mention, no formatting.');
+    }
+
+    public function test_the_discussion_publisher_only_needs_the_payload(): void
+    {
+        $this->app();
+
+        $result = $this->app()->getContainer()->make(DiscussionPublisher::class)->publish(new Feed(), new FeedItem(), new PublishPayload(
+            title: 'From another extension',
+            content: 'An **introduction**.',
+            tagIds: [1],
+            actor: User::query()->findOrFail(2),
+        ));
+
+        $discussion = Discussion::query()->findOrFail($result->discussionId);
+        $this->assertSame('From another extension', $discussion->title);
+        $this->assertSame($discussion->first_post_id, $result->postId);
+        $this->assertSame(0, Feed::query()->count() + FeedItem::query()->count(), 'Neither the feed nor the item is saved.');
+    }
+
+    public function test_the_feed_can_be_saved_while_its_items_are_published(): void
+    {
+        // Publishers receive the same feed object as these listeners.
+        $this->extend((new Extend\Event())->listen(BeforePublish::class, function (BeforePublish $event) {
+            $event->feed->refresh();
+            $event->feed->setSetting('test.count', $event->feed->setting('test.count', 0) + 1);
+            $event->feed->save();
+        }));
+
+        $feed = $this->feed();
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        $this->assertSame(3, $result->published);
+        $feed->refresh();
+        $this->assertSame(3, $feed->setting('test.count'));
+        $this->assertSame('"v1"', $feed->etag, 'The run is still recorded.');
     }
 
     public function test_items_fail_when_the_author_may_not_post_in_the_tag(): void

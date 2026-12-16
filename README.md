@@ -97,7 +97,7 @@ php flarum cache:clear
 
 ## 🧩 Extending
 
-Other extensions can hook into the import pipeline (events, publishers, per-feed settings, admin form fields). See [docs/EXTENSION-API.md](docs/EXTENSION-API.md). The hooks are still marked as **draft** and may change before they are declared stable.
+Other extensions can hook into the import pipeline (events, publishers, per-feed settings, admin form fields). See [docs/EXTENSION-API.md](docs/EXTENSION-API.md). Each part is marked as **stable** or **draft** there; the draft ones may still change.
 
 ## 🔗 Links
 

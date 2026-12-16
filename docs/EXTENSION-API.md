@@ -1,6 +1,6 @@
 # Feeder extension API
 
-Status: **draft** (stabilized at v0.1). Until then, names and signatures may change; every change is made here first.
+Status: **partly stable**. The `stable` parts follow the versioning rules below. The `draft` parts may still change in any release. Every change is made here first.
 
 `walsgit/flarum-feeder` exposes a small public contract so other extensions can filter, transform and publish feed items without patching it. Anything not listed here is internal and may change at any time.
 
@@ -10,9 +10,10 @@ Namespace prefix below: `Walsgit\Feeder`.
 
 - Additive changes (new event, new optional property, new extender method) are allowed in minor versions.
 - Renaming or removing a hook, changing a signature, or changing when a hook fires is a **breaking change**: major version, changelog entry, and an update of this file in the same commit.
-- Each hook below lists its stability: `draft`, `stable` or `planned`.
+- Each part below lists its stability: `draft`, `stable` or `planned`. It applies to the whole section unless a line says otherwise.
+- A `draft` type in a `stable` signature (such as `FeedItem` in `Publisher::publish()`) does not make that signature draft: it keeps receiving that type, only the type's own members may change.
 
-## Processing pipeline
+## Processing pipeline (draft)
 
 For each feed run:
 
@@ -64,7 +65,7 @@ Normalized feed entry, independent of the parsing library.
 | `updatedAt` | `?DateTimeImmutable` | |
 | `contentHash` | `string` | sha256 of title + content, for update detection. |
 
-### `Data\PublishPayload` (mutable, draft)
+### `Data\PublishPayload` (mutable, stable; `meta` is draft)
 
 What a publisher will publish. Built by the free extension from the feed and the item (the item's image on top, linked from the source site and skipped when the full content already shows it; then an excerpt of the summary, or the full content when the feed's `full_content` is on; then a link to the source), then passed to `BeforePublish`.
 
@@ -76,6 +77,19 @@ What a publisher will publish. Built by the free extension from the feed and the
 | `actor` | `User` | The feed's author, or the default author when the feed has none (`Pipeline\FeedAuthor`). Permission checks run as this user. |
 | `meta` | `array` | Free-form, namespaced keys (`pro.*`), for data passed between listeners and the publisher. Not persisted. |
 | `date` | `?DateTimeInterface` | Date given to what is published; `null` = the time it is published. Set to the item's date (`publishedAt`, else `updatedAt`) when the feed's `use_item_date` is on and that date is not in the future. `DiscussionPublisher` applies it to the discussion (`created_at`, `last_posted_at`) and its first post after creating them through the API. |
+
+An extension may build one itself, for example to call `DiscussionPublisher`. Use named arguments:
+
+```php
+new PublishPayload(
+    title: $title,
+    content: $markdown,
+    tagIds: [1, 2],
+    actor: $user,
+    meta: [],   // optional
+    date: null, // optional
+);
+```
 
 ## Content conversion
 
@@ -92,12 +106,29 @@ Use it whenever you turn feed HTML into post content. Dangerous elements (`scrip
 
 Events and publishers receive these Eloquent models. Read them freely; write only through the documented helpers (for example `setSetting()`), never add columns to their tables.
 
-### `Feed` (draft)
+### `Feed` (stable; its relations, except `user`, are draft)
 
 Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them), `currentItems()` (without the hidden ones, see `gone_at`) and `createdDiscussions()` (the discussions whose first post is an item's post; one row per item, so use distinct IDs).
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist (not in a `FeedSaving` listener: the feed is saved right after it).
+
+A publisher may change and save the feed it receives during a run, for example to remember a discussion it created:
+
+```php
+$feed->refresh(); // an admin may have changed the feed since the run started
+$feed->setSetting('pro.target_discussion_id', $id);
+$feed->save();
+```
+
+- Call `refresh()` first: `setSetting()` rewrites the whole `settings` column, so an older copy would undo the admin's changes.
+- Save at once: unsaved changes may be lost at the end of the run.
+- Leave the columns the run manages alone (`etag`, `last_modified`, `last_fetched_at`, `next_fetch_at`, `last_error`, `error_count`).
+- `FeedSaving` is not fired and the settings are not validated.
+
+### `Pipeline\FeedAuthor` (stable: `for()` only)
+
+`for(Feed $feed): ?User` returns the user a feed publishes as: its author, else the default author, else the main admin. `null` when there is none at all. Get the service from the container (constructor injection).
 
 ### `FeedItem` (draft)
 
@@ -142,10 +173,10 @@ Last chance to change what gets published.
 
 - `Feed $feed`
 - `FeedItem $feedItem` (stored row, status `pending`)
-
-For a manual feed, it fires when an admin publishes the item, in that request, possibly long after the item was fetched.
 - `FeedItemData $item`
 - `PublishPayload $payload`: modify it in place (title, content, tags, meta).
+
+For a manual feed, it fires when an admin publishes the item, in that request, possibly long after the item was fetched.
 
 ### `ItemPublished` (draft)
 
@@ -155,7 +186,7 @@ Fired after a successful publication and after the item row was updated.
 - `FeedItem $feedItem` (status `published`, `discussion_id` / `post_id` set)
 - `PublishResult $result`
 
-### `FeedSaving` (draft)
+### `FeedSaving` (stable)
 
 Fired when an admin saves a feed (`POST` and `PATCH` on `walsgit-feeder-feeds`), whatever the attributes sent. Every attribute, `settings` and the author are applied and validated; nothing is written yet. Use it to check or complete a feed when all its values are needed: a `SettingsValidator` runs before the author is applied, and only when its namespace is sent. Not fired by feed runs, the other endpoints or any other `save()`.
 
@@ -168,7 +199,7 @@ It is not part of a feed run. In a listener:
 - Throw a `Flarum\Foundation\ValidationException` to refuse: the response is a 422 and the feed is not written.
 - Content may be created through `Flarum\Api\JsonApi`. It is **not** rolled back if the feed is then refused (by another listener, for example): do every check first, create last.
 
-## Configuration
+## Configuration (draft)
 
 - Flarum setting `walsgit-feeder.excerpt_length` (default `500`): excerpt length in characters.
 - Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later). Manual feeds are not limited (they only store items).
@@ -184,7 +215,7 @@ It is not part of a feed run. In a listener:
 
 ## Publishers
 
-### `Publisher\Publisher` interface (draft)
+### `Publisher\Publisher` interface (stable)
 
 ```php
 interface Publisher
@@ -197,16 +228,20 @@ interface Publisher
 }
 ```
 
-`Publisher\PublishResult` carries `?int $discussionId` and `?int $postId`, stored on the item. Return both:
+Publishers must create content through Flarum's internal API (`Flarum\Api\JsonApi`), as the given actor, never by direct database writes.
+
+### `Publisher\PublishResult` (stable)
+
+`new PublishResult(discussionId: $discussion->id, postId: $post->id)`: both are `?int`, `null` by default, and stored on the item. Return both:
 
 - `discussionId`: the discussion the item was published in.
 - `postId`: the post the publisher created for this item. That is the first post for a new discussion, and the **reply** for an existing one, never that discussion's own first post.
 
 They tell which discussions the feed created: those whose first post is `postId` are counted in `discussionCount` and deleted with the feed when the admin asks for it. Without `postId`, the discussion is neither counted nor deleted.
 
-Throw `Publisher\PublishException` (any exception works; this one is meant for readable messages).
+### `Publisher\PublishException` (stable)
 
-Publishers must create content through Flarum's internal API (`Flarum\Api\JsonApi`), as the given actor, never by direct database writes.
+Throw it from `publish()` to mark the item as failed. Any exception works; this one is meant for readable messages: `new PublishException('The target discussion is locked.')`.
 
 ### `Publisher\ChecksFeed` interface (draft, optional)
 
@@ -238,11 +273,17 @@ Any exception refuses the run:
 
 Once the target can be used again, the feed resumes at its next planned run, or with `fetch`. Items that left the feed meanwhile are never imported. If the feed has no item stored yet, that run is its first one: `future_items_only` and `initial_items` apply to what the feed holds then.
 
-### `Publisher\DiscussionPublisher` (draft)
+### `Publisher\DiscussionPublisher` (stable)
 
 Default publisher (key `discussion`): creates one discussion per item with the payload's title, content and tags.
 
-### Registering a publisher
+Another extension may get it from the container and call it to create a discussion of its own. `publish()` only uses the payload: it neither reads nor changes the feed and the item, so an unsaved item will do. It throws a `PublishException` with a readable message when Flarum refuses the discussion.
+
+```php
+$result = $this->discussionPublisher->publish($feed, new FeedItem(), $payload);
+```
+
+### Registering a publisher: `Extend\Feeder` (stable)
 
 Through the Feeder extender (resolved from the container, so constructor injection works):
 
@@ -256,7 +297,7 @@ return [
 
 An unknown publisher key on a feed (for example the providing extension was disabled) marks the run as failed with a clear error; items are not lost and are retried once the publisher is back.
 
-## Feed settings (`settings` JSON column)
+## Feed settings (`settings` JSON column and `Settings\SettingsValidator`) (stable)
 
 `walsgit_feeder_feeds.settings` holds options owned by other extensions, so they never need a migration on the feeder tables.
 
@@ -275,7 +316,7 @@ The validator implements `Settings\SettingsValidator`: `validate(array $settings
 
 The `settings` attribute is exposed on the feed API resource, which is admin-only. On save, each namespace sent replaces the stored one after validation; namespaces not sent are kept.
 
-## Admin API
+## Admin API (draft)
 
 JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint:
 
@@ -288,7 +329,7 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 - Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist, same rule as `DELETE`: each one counted once, those where the feed only replied left out), `createdAt`, `run` (what the run just did: `published`, `pending`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items that are not hidden, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
-## Admin feed form (ItemList)
+## Admin feed form (`EditFeedPage`, ItemList) (stable)
 
 The feed edit page (`EditFeedPage`, shown in the extension page) builds its fields from an `ItemList`, so other extensions add fields with `extend()`:
 
@@ -303,7 +344,9 @@ extend(EditFeedPage.prototype, 'fields', function (items) {
 
 - `fields(): ItemList<Mithril.Children>`: the form fields, see [Core fields](#core-fields) for their keys and priorities.
 - `settings(namespace): object`: a reactive object for that namespace, sent back as `settings[namespace]` on save. After a successful save it is **replaced** by a new object holding the settings returned by the server, including those changed by a `FeedSaving` listener: call `settings(namespace)` on every render and do not keep the reference. After a failed save the admin's input is kept. Keys added by the server are sent back on the next save, so the namespace's validator must accept them.
-- `data(): object` may be extended to add attributes to the save request.
+- `data(): object` returns the attributes of the save request, and may be extended to add some. It can also be read from `fields()`, for example to use the values typed so far. Never call `fields()` from `data()`: it would loop.
+  - `data().settings` only holds the namespaces used in the form (those `settings(namespace)` was called for) and is missing when there are none. The server keeps the namespaces that are not sent.
+  - It is the form's own state: to send other values, replace it with a new object, do not change it in place: `data.settings = { ...data.settings, pro: cleaned }`.
 - Values an extension can read, **read-only** (do not write to them, even though some are streams):
   - `publisher(): string`: the key of the publisher currently selected in the form, even if not saved yet. `fields()` runs again on every render, so a field can depend on it: `if (this.publisher() === 'my-publisher') items.add(...)`.
   - `feedTitle(): string`: the title currently typed, untrimmed (`''` when empty).
