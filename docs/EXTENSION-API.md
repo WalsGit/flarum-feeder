@@ -344,6 +344,31 @@ extend(EditFeedPage.prototype, 'data', function (data) {
 });
 ```
 
+## Publish window (ItemList) (draft)
+
+The window in which an admin confirms a manual publication (`PublishItemsModal`, for one item or all pending ones) builds its content from an `ItemList` too. An extension whose publisher ignores `$payload->date` can remove the date choice, for example:
+
+```ts
+import { extend } from 'flarum/common/extend';
+import PublishItemsModal from 'ext:walsgit/flarum-feeder/admin/components/PublishItemsModal';
+
+extend(PublishItemsModal.prototype, 'fields', function (items) {
+  if (this.attrs.feed.publisher() === 'my-publisher') items.remove('date');
+});
+```
+
+`fields(): ItemList<Mithril.Children>` holds:
+
+| Key | Priority | Content |
+|---|---|---|
+| `confirm` | 100 | What is about to be published |
+| `date` | 50 | The choice between the current date (default) and the item's own date |
+| `submit` | -10 | The publish button |
+
+- Without the `date` field, the items are published with the current date (`$payload->date` is `null`).
+- Values an extension can read, **read-only**: `attrs.feed` (the feed, with its saved values: `attrs.feed.publisher()` is its publisher's key) and `attrs.item` (the item to publish, `undefined` when all pending items are published).
+- A field added here is only displayed: its value is not sent with the publication.
+
 ## Planned hooks (not implemented yet)
 
 Needed by premium features. Each one is added here and in the free extension **before** the feature using it.
