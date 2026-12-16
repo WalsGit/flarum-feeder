@@ -65,6 +65,24 @@ Normalized feed entry, independent of the parsing library.
 | `publishedAt` | `?DateTimeImmutable` | |
 | `updatedAt` | `?DateTimeImmutable` | |
 | `contentHash` | `string` | sha256 of title + content, for update detection. |
+| `media` | `FeedItemMedia[]` | Every image, video, sound or other file found in the item (see below). Empty when there is none. |
+
+### `Data\FeedItemMedia` (immutable, draft)
+
+One media of a feed item. For example, to know whether an item has a video, look for `kind === FeedItemMedia::KIND_VIDEO` in `$item->media`.
+
+| Property | Type | Notes |
+|---|---|---|
+| `url` | `string` | Absolute `http`/`https` URL. **Untrusted**: it comes from the feed and is never fetched nor checked. |
+| `mimeType` | `?string` | Type announced by the feed, lowercase and without parameters, or `null`. It may be wrong (YouTube announces its videos as `application/x-shockwave-flash`): rely on `kind`. |
+| `kind` | `string` | `FeedItemMedia::KIND_IMAGE` (`image`), `KIND_VIDEO` (`video`), `KIND_AUDIO` (`audio`) or `KIND_FILE` (`file`: anything else, or unknown). |
+
+- Sources, in this order: all the RSS and Atom enclosures; Media RSS `media:content`, then `media:thumbnail`, in a `media:group` or not; then the `img`, `video` (with its `poster`) and `audio` tags of the content and of the summary, with their `source` tags.
+- `kind` comes from the tag, else the `medium` attribute, else the MIME type, else the file extension. A thumbnail or a `poster` is always an `image`: alone, it does not make the item a video.
+- The URL of a `video` may be a player page instead of a file: a `media:content` without URL gives the one of its `media:player` (Vimeo), and the iframes of YouTube, Vimeo and Dailymotion players count as videos. All other iframes are ignored.
+- Duplicates (same URL, fragment aside) are removed, and at most 10 media of each `kind` are kept (a later one can be missed when an item holds more than 50 URLs of a kind). The same image in several sizes has several URLs, so several entries.
+- `imageUrl` is chosen separately: do not expect it to be in `media`.
+- Media are not stored: they are only available where a `FeedItemData` is.
 
 ### `Data\PublishPayload` (mutable, stable; `meta` is draft)
 

@@ -15,6 +15,8 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DOMDocument;
 use DOMElement;
+use DOMXPath;
+use Generator;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use Laminas\Feed\Reader\Entry\EntryInterface;
@@ -22,6 +24,7 @@ use Laminas\Feed\Reader\Feed\AbstractFeed;
 use Laminas\Feed\Reader\Reader;
 use Throwable;
 use Walsgit\Feeder\Data\FeedItemData;
+use Walsgit\Feeder\Data\FeedItemMedia;
 
 /**
  * Parses RSS 2.0, RSS 1.0 and Atom documents into normalized FeedItemData.
@@ -40,6 +43,21 @@ class FeedParser
     public const MAX_TITLE_LENGTH = 255;
     public const MAX_URL_LENGTH = 2048;
     private const MEDIA_NS = 'http://search.yahoo.com/mrss/';
+
+    /** Per kind, not in all: many images must not hide a video. */
+    public const MAX_MEDIA_PER_KIND = 10;
+
+    /** URLs examined per item and kind, refused and duplicate ones included: resolving thousands of them takes seconds. */
+    private const MAX_MEDIA_CANDIDATES = 50;
+
+    private const MEDIA_EXTENSIONS = [
+        FeedItemMedia::KIND_IMAGE => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'bmp'],
+        FeedItemMedia::KIND_VIDEO => ['mp4', 'm4v', 'webm', 'mov', 'avi', 'mkv', 'ogv', 'mpg', 'mpeg', 'm3u8', 'flv', 'swf'],
+        FeedItemMedia::KIND_AUDIO => ['mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav', 'flac'],
+    ];
+
+    /** The only iframes taken as videos: the others are ads, maps, widgets... */
+    private const VIDEO_PLAYER_PATTERN = '~^(?:https?:)?//(?:(?:www\.)?youtube(?:-nocookie)?\.com/embed/|player\.vimeo\.com/video/|(?:www\.)?dailymotion\.com/embed/)[\w-]~i';
 
     /**
      * @param string $feedUrl used to resolve relative links
@@ -188,6 +206,7 @@ class FeedParser
             publishedAt: $this->date($this->read(fn () => $entry->getDateCreated())),
             updatedAt: $this->date($this->read(fn () => $entry->getDateModified())),
             contentHash: hash('sha256', $title."\n".($content ?? $summary ?? '')),
+            media: $this->media($entry, $content, $summary, $feedUrl),
         );
     }
 
@@ -243,17 +262,198 @@ class FeedParser
             return [];
         }
 
-        $doc = new DOMDocument();
-        // No LIBXML_NOENT: entities are never expanded. The XML declaration makes libxml read UTF-8.
-        @$doc->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-
         $sources = [];
 
-        foreach ($doc->getElementsByTagName('img') as $img) {
+        foreach ($this->htmlDocument($html)->getElementsByTagName('img') as $img) {
             $sources[] = $img->getAttribute('src');
         }
 
         return $sources;
+    }
+
+    private function htmlDocument(string $html): DOMDocument
+    {
+        $doc = new DOMDocument();
+        // No LIBXML_NOENT: entities are never expanded. The XML declaration makes libxml read UTF-8.
+        @$doc->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+
+        return $doc;
+    }
+
+    /**
+     * The item's media, without duplicates: enclosures, then Media RSS, then the HTML of the content and summary.
+     *
+     * @return list<FeedItemMedia> at most MAX_MEDIA_PER_KIND of each kind
+     */
+    private function media(EntryInterface $entry, ?string $content, ?string $summary, string $feedUrl): array
+    {
+        $media = [];
+        $counts = array_fill_keys([FeedItemMedia::KIND_IMAGE, FeedItemMedia::KIND_VIDEO, FeedItemMedia::KIND_AUDIO, FeedItemMedia::KIND_FILE], 0);
+
+        $examined = $counts;
+
+        foreach ($this->mediaCandidates($entry, $content, $summary) as [$rawUrl, $type, $kind]) {
+            if (trim($rawUrl) === '') {
+                continue;
+            }
+
+            if ($kind !== null && ($counts[$kind] >= self::MAX_MEDIA_PER_KIND || ++$examined[$kind] > self::MAX_MEDIA_CANDIDATES)) {
+                continue;
+            }
+
+            $url = $this->safeUrl($rawUrl, $feedUrl);
+
+            if ($url === null) {
+                continue;
+            }
+
+            $mimeType = $this->mimeType($type);
+            $kind ??= $this->mediaKind($url, $mimeType);
+            $key = $this->normalizeUrl($url);
+            $known = $media[$key] ?? null;
+
+            // The first one wins, unless a later one tells what the file is.
+            if ($counts[$kind] >= self::MAX_MEDIA_PER_KIND
+                || ($known !== null && ($known->kind !== FeedItemMedia::KIND_FILE || $kind === FeedItemMedia::KIND_FILE))) {
+                continue;
+            }
+
+            if ($known !== null) {
+                $counts[$known->kind]--;
+            }
+
+            $counts[$kind]++;
+            $media[$key] = new FeedItemMedia($url, $mimeType, $kind);
+        }
+
+        return array_values($media);
+    }
+
+    /**
+     * Raw values from the feed: URL, MIME type, and the kind when the source tells it.
+     *
+     * @return Generator<int, array{string, string, FeedItemMedia::KIND_*|null}>
+     */
+    private function mediaCandidates(EntryInterface $entry, ?string $content, ?string $summary): Generator
+    {
+        $element = method_exists($entry, 'getElement') ? $this->read(fn () => $entry->getElement()) : null;
+
+        if ($element instanceof DOMElement) {
+            // Read here because the library only gives the first enclosure.
+            foreach ($element->childNodes as $child) {
+                if (! $child instanceof DOMElement) {
+                    continue;
+                }
+
+                if ($child->localName === 'enclosure' && $child->namespaceURI === null) {
+                    yield [$child->getAttribute('url'), $child->getAttribute('type'), null];
+                } elseif ($child->localName === 'link' && $child->getAttribute('rel') === 'enclosure'
+                    && in_array($child->namespaceURI, [Reader::NAMESPACE_ATOM_10, Reader::NAMESPACE_ATOM_03], true)) {
+                    yield [$child->getAttribute('href'), $child->getAttribute('type'), null];
+                }
+            }
+
+            foreach ($element->getElementsByTagNameNS(self::MEDIA_NS, 'content') as $media) {
+                // Without a direct URL (Vimeo), the player's page stands for the media.
+                $url = $media->getAttribute('url')
+                    ?: (string) $media->getElementsByTagNameNS(self::MEDIA_NS, 'player')->item(0)?->getAttribute('url');
+
+                yield [$url, $media->getAttribute('type'), match (strtolower(trim($media->getAttribute('medium')))) {
+                    'image' => FeedItemMedia::KIND_IMAGE,
+                    'video' => FeedItemMedia::KIND_VIDEO,
+                    'audio' => FeedItemMedia::KIND_AUDIO,
+                    default => null,
+                }];
+            }
+
+            foreach ($element->getElementsByTagNameNS(self::MEDIA_NS, 'thumbnail') as $media) {
+                yield [$media->getAttribute('url'), '', FeedItemMedia::KIND_IMAGE];
+            }
+        }
+
+        // RSS: the content is often the description itself.
+        foreach (array_unique(array_filter([$content, $summary])) as $html) {
+            yield from $this->htmlMedia($html);
+        }
+    }
+
+    /**
+     * @return Generator<int, array{string, string, FeedItemMedia::KIND_*}>
+     */
+    private function htmlMedia(string $html): Generator
+    {
+        if (! preg_match('/<(?:img|video|audio|iframe)\b/i', $html)) {
+            return;
+        }
+
+        $nodes = (new DOMXPath($this->htmlDocument($html)))
+            ->query('//img | //video | //audio | //iframe | //source[ancestor::video or ancestor::audio]');
+
+        $playerKind = FeedItemMedia::KIND_VIDEO;
+
+        foreach ($nodes ?: [] as $node) {
+            if (! $node instanceof DOMElement) {
+                continue;
+            }
+
+            $src = $node->getAttribute('src');
+
+            switch ($node->nodeName) {
+                case 'img':
+                    yield [$src, '', FeedItemMedia::KIND_IMAGE];
+                    break;
+                case 'iframe':
+                    if (preg_match(self::VIDEO_PLAYER_PATTERN, trim($src))) {
+                        yield [$src, '', FeedItemMedia::KIND_VIDEO];
+                    }
+                    break;
+                case 'source':
+                    // Document order: it belongs to the last <video> or <audio> seen.
+                    yield [$src, $node->getAttribute('type'), $playerKind];
+                    break;
+                default:
+                    $playerKind = $node->nodeName === 'audio' ? FeedItemMedia::KIND_AUDIO : FeedItemMedia::KIND_VIDEO;
+                    yield [$src, '', $playerKind];
+                    yield [$node->getAttribute('poster'), '', FeedItemMedia::KIND_IMAGE];
+            }
+        }
+    }
+
+    /**
+     * @return FeedItemMedia::KIND_*
+     */
+    private function mediaKind(string $url, ?string $mimeType): string
+    {
+        // YouTube still announces its videos as Flash.
+        if ($mimeType === 'application/x-shockwave-flash') {
+            return FeedItemMedia::KIND_VIDEO;
+        }
+
+        foreach (array_keys(self::MEDIA_EXTENSIONS) as $kind) {
+            if (str_starts_with((string) $mimeType, $kind.'/')) {
+                return $kind;
+            }
+        }
+
+        $extension = strtolower(pathinfo((new Uri($url))->getPath(), PATHINFO_EXTENSION));
+
+        foreach (self::MEDIA_EXTENSIONS as $kind => $extensions) {
+            if (in_array($extension, $extensions, true)) {
+                return $kind;
+            }
+        }
+
+        return FeedItemMedia::KIND_FILE;
+    }
+
+    /**
+     * Lowercase "type/subtype" without parameters, or null when malformed.
+     */
+    private function mimeType(string $type): ?string
+    {
+        $type = strtolower(trim(explode(';', $type, 2)[0]));
+
+        return strlen($type) <= 127 && preg_match('~^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$~D', $type) ? $type : null;
     }
 
     private function read(callable $getter): mixed
