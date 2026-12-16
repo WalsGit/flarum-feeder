@@ -2,6 +2,7 @@ import app from 'flarum/admin/app';
 import type Mithril from 'mithril';
 import FormModal, { IFormModalAttrs } from 'flarum/common/components/FormModal';
 import Button from 'flarum/common/components/Button';
+import ItemList from 'flarum/common/utils/ItemList';
 import type RequestError from 'flarum/common/utils/RequestError';
 import type Feed from '../../common/models/Feed';
 import type FeedItem from '../../common/models/FeedItem';
@@ -29,6 +30,18 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
   }
 
   content() {
+    return (
+      <div className="Modal-body">
+        <div className="Form">{this.fields().toArray()}</div>
+      </div>
+    );
+  }
+
+  /**
+   * Other extensions add or remove fields by extending this (see docs/EXTENSION-API.md).
+   */
+  fields(): ItemList<Mithril.Children> {
+    const items = new ItemList<Mithril.Children>();
     const { feed, item } = this.attrs;
     const radio = (value: boolean, label: Mithril.Children) => (
       <label className="checkbox">
@@ -37,23 +50,34 @@ export default class PublishItemsModal extends FormModal<IPublishItemsModalAttrs
       </label>
     );
 
-    return (
-      <div className="Modal-body">
-        <div className="Form">
-          <p>{item ? t('confirm_one', { title: item.title() || item.url() }) : t('confirm_all', { count: feed.pendingItemCount() })}</p>
-          <div className="Form-group">
-            {radio(false, t('date_now'))}
-            {radio(true, t('date_item'))}
-            <div className="helpText">{t('date_help')}</div>
-          </div>
-          <div className="Form-group">
-            <Button className="Button Button--primary Button--block" type="submit" loading={this.loading}>
-              {t('submit_button')}
-            </Button>
-          </div>
-        </div>
-      </div>
+    items.add(
+      'confirm',
+      <p>{item ? t('confirm_one', { title: item.title() || item.url() }) : t('confirm_all', { count: feed.pendingItemCount() })}</p>,
+      100
     );
+
+    // Without this field, the items are published with the current date.
+    items.add(
+      'date',
+      <div className="Form-group">
+        {radio(false, t('date_now'))}
+        {radio(true, t('date_item'))}
+        <div className="helpText">{t('date_help')}</div>
+      </div>,
+      50
+    );
+
+    items.add(
+      'submit',
+      <div className="Form-group">
+        <Button className="Button Button--primary Button--block" type="submit" loading={this.loading}>
+          {t('submit_button')}
+        </Button>
+      </div>,
+      -10
+    );
+
+    return items;
   }
 
   onsubmit(e: SubmitEvent) {
