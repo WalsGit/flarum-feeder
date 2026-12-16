@@ -17,6 +17,7 @@ use Flarum\Locale\TranslatorInterface;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Throwable;
 use Walsgit\Feeder\Content\ContentConverter;
@@ -31,6 +32,7 @@ use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Http\FeedFetcher;
 use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Parser\FeedParser;
+use Walsgit\Feeder\Publisher\ChecksFeed;
 use Walsgit\Feeder\Publisher\ErrorMessage;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
 
@@ -64,24 +66,16 @@ class FeedProcessor
 
     /**
      * @param bool $force ignore the cached ETag / Last-Modified (always download)
+     * @param HasMany<FeedItem, Feed>|null $retry failed items to import again: forgotten once the feed is read, kept if it cannot be
      */
-    public function process(Feed $feed, bool $force = false): FeedRunResult
+    public function process(Feed $feed, bool $force = false, ?HasMany $retry = null): FeedRunResult
     {
         $result = new FeedRunResult();
 
         try {
-            $publisher = $this->publishers->get($feed->publisher);
-
-            // Checked before reading the feed: items stay unread and are picked up once fixed.
-            if ($publisher === null) {
-                throw new FeedRunException("Unknown publisher \"$feed->publisher\" (is the extension that provides it enabled?)");
-            }
-
-            $actor = $this->author->for($feed);
-
-            if ($actor === null) {
-                throw new FeedRunException('No author: the feed has none and no default author was found.');
-            }
+            // Before reading the feed: items stay unread and are picked up once fixed.
+            // A manual feed only stores its items: its publisher is checked when they are published.
+            $actor = $this->prepare($feed, $feed->auto_publish);
 
             $fetched = $this->fetcher->fetch($feed->url, $force ? null : $feed->etag, $force ? null : $feed->last_modified);
 
@@ -95,6 +89,7 @@ class FeedProcessor
             $items = $this->parser->parse((string) $fetched->body, $feed->url);
 
             $firstRun = ! $feed->items()->exists();
+            $retry?->delete(); // after $firstRun: a feed whose items all failed is not a new one
             $new = $this->newItems($feed, $items);
             $this->updateGoneItems($feed, $items);
 
@@ -119,12 +114,31 @@ class FeedProcessor
 
             $this->recordSuccess($feed, $result->remaining > 0);
         } catch (Throwable $e) {
-            $result->error = $e->getMessage();
+            $result->error = ErrorMessage::from($e);
             $feed->discardChanges(); // an unsaved value may be what the database refused
             $this->recordError($feed, $result->error);
         }
 
         return $result;
+    }
+
+    /**
+     * The author to publish as, once the feed is known to be publishable.
+     *
+     * @throws Throwable when it is not: the feed must not be read
+     */
+    private function prepare(Feed $feed, bool $check): User
+    {
+        $publisher = $this->publishers->get($feed->publisher)
+            ?? throw new FeedRunException("Unknown publisher \"$feed->publisher\" (is the extension that provides it enabled?)");
+        $actor = $this->author->for($feed)
+            ?? throw new FeedRunException('No author: the feed has none and no default author was found.');
+
+        if ($check && $publisher instanceof ChecksFeed) {
+            $publisher->check($feed, $actor);
+        }
+
+        return $actor;
     }
 
     /**
@@ -280,14 +294,10 @@ class FeedProcessor
         }
 
         try {
-            if ($this->publishers->get($feed->publisher) === null) {
-                throw new FeedRunException("Unknown publisher \"$feed->publisher\" (is the extension that provides it enabled?)");
-            }
-
-            $actor = $this->author->for($feed) ?? throw new FeedRunException('No author: the feed has none and no default author was found.');
+            $actor = $this->prepare($feed, true);
             $items = $this->parser->parse((string) $this->fetcher->fetch($feed->url)->body, $feed->url);
         } catch (Throwable $e) {
-            $result->error = $e->getMessage();
+            $result->error = ErrorMessage::from($e);
 
             return $result;
         }

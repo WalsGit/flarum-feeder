@@ -32,6 +32,7 @@ use Walsgit\Feeder\Extend\Feeder;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
 use Walsgit\Feeder\Http\FeedFetcher;
+use Walsgit\Feeder\Tests\integration\CheckedPublisher;
 
 class FeedApiTest extends TestCase
 {
@@ -434,6 +435,68 @@ class FeedApiTest extends TestCase
         $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         $this->assertSame(['urn:example:2'], FeedItem::query()->where('status', 'failed')->pluck('guid')->all());
         $this->assertSame(1, FeedItem::query()->where('guid', 'urn:example:1')->where('status', 'published')->count());
+    }
+
+    /**
+     * @param list<Response> $responses
+     */
+    private function failedItems(array $responses): void
+    {
+        $this->prepareDatabase([
+            FeedItem::class => array_map(
+                fn (int $n) => ['id' => $n, 'feed_id' => 1, 'guid' => "urn:example:$n", 'guid_hash' => hash('sha256', "urn:example:$n"), 'status' => 'failed', 'error' => 'Validation failed'],
+                [1, 2, 3]
+            ),
+        ]);
+        $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher(new Client(['handler' => HandlerStack::create(new MockHandler($responses))])));
+    }
+
+    public function test_retry_failed_keeps_the_items_when_the_publisher_refuses_the_run(): void
+    {
+        $this->extend((new Feeder())->publisher(CheckedPublisher::class));
+        CheckedPublisher::reset('The target is locked.');
+        $this->failedItems([]);
+        Feed::query()->whereKey(1)->update(['publisher' => 'checked']);
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame('The target is locked.', json_decode((string) $response->getBody(), true)['data']['attributes']['lastError']);
+        $this->assertSame([1, 2, 3], FeedItem::query()->where('status', 'failed')->orderBy('id')->pluck('id')->all());
+    }
+
+    public function test_retry_failed_keeps_the_items_when_the_feed_cannot_be_read(): void
+    {
+        $this->failedItems([new Response(500)]);
+
+        $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1]));
+
+        $this->assertSame([1, 2, 3], FeedItem::query()->where('status', 'failed')->orderBy('id')->pluck('id')->all());
+    }
+
+    public function test_retrying_every_item_of_a_feed_is_not_a_first_run(): void
+    {
+        $this->failedItems([new Response(200, [], (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml'))]);
+        Feed::query()->whereKey(1)->update(['future_items_only' => true]);
+
+        $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/retry-failed', ['authenticatedAs' => 1]));
+
+        $this->assertSame(3, FeedItem::query()->where('status', 'published')->count(), 'They are published, not skipped as old items.');
+    }
+
+    public function test_publish_pending_is_refused_with_the_publisher_message(): void
+    {
+        $this->extend((new Feeder())->publisher(CheckedPublisher::class));
+        CheckedPublisher::reset('The target is locked.');
+        $this->failedItems([]);
+        FeedItem::query()->update(['status' => 'pending', 'error' => null]);
+        Feed::query()->whereKey(1)->update(['publisher' => 'checked', 'auto_publish' => false]);
+
+        $response = $this->send($this->request('POST', '/api/walsgit-feeder-feeds/1/publish-pending', ['authenticatedAs' => 1]));
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('Nothing was published: The target is locked.', (string) $response->getBody());
+        $this->assertSame(3, FeedItem::query()->where('status', 'pending')->count());
     }
 
     public function test_feed_includes_its_latest_items_with_their_discussion(): void

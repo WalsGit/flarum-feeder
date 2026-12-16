@@ -23,6 +23,7 @@ use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Tobyz\JsonApiServer\Context;
 use Walsgit\Feeder\Event\FeedSaving;
 use Walsgit\Feeder\Feed;
@@ -87,27 +88,26 @@ class FeedResource extends AbstractDatabaseResource
                 ->route('POST', '/{id}/fetch')
                 ->admin()
                 ->action(fn (FlarumContext $context) => $this->runNow($context->model, $context)),
-            // Forgets the failed items (or only `?itemId=ID`), then runs the feed: those still in it are imported again.
+            // Runs the feed and forgets its failed items (or only `?itemId=ID`) once it is read: those still in it are imported again.
             Endpoint\Endpoint::make('retryFailed')
                 ->route('POST', '/{id}/retry-failed')
                 ->admin()
                 ->action(function (FlarumContext $context) {
                     /** @var Feed $feed */
                     $feed = $context->model;
-                    $this->assertEnabled($feed);
 
                     $failed = $feed->currentItems()->where('status', FeedItem::STATUS_FAILED);
                     $itemId = $context->queryParam('itemId');
 
                     if ($itemId !== null) {
                         $failed->whereKey((int) $itemId);
+
+                        if (! $failed->exists()) {
+                            throw new ValidationException(['item' => 'This item is not a failed item of this feed.']);
+                        }
                     }
 
-                    if ($failed->delete() === 0 && $itemId !== null) {
-                        throw new ValidationException(['item' => 'This item is not a failed item of this feed.']);
-                    }
-
-                    return $this->runNow($feed, $context);
+                    return $this->runNow($feed, $context, $failed);
                 }),
             // Manual publishing: reads the feed again and publishes its pending items, or only `?itemId=ID` (pending or skipped).
             // `?useItemDate=1` dates the discussions with the items' dates.
@@ -127,7 +127,7 @@ class FeedResource extends AbstractDatabaseResource
                         );
 
                         if ($result->error !== null) {
-                            throw new ValidationException(['feed' => "The feed could not be read: $result->error"]);
+                            throw new ValidationException(['feed' => "Nothing was published: $result->error"]);
                         }
 
                         return $result;
@@ -180,10 +180,12 @@ class FeedResource extends AbstractDatabaseResource
 
     /**
      * Runs the feed in this request (no sub-process), ignoring its schedule and HTTP cache.
+     *
+     * @param HasMany<FeedItem, Feed>|null $retry failed items to import again
      */
-    private function runNow(Feed $feed, FlarumContext $context): Feed
+    private function runNow(Feed $feed, FlarumContext $context, ?HasMany $retry = null): Feed
     {
-        return $this->locked($feed, $context, fn () => $this->container->make(FeedProcessor::class)->process($feed, true));
+        return $this->locked($feed, $context, fn () => $this->container->make(FeedProcessor::class)->process($feed, true, $retry));
     }
 
     /**
