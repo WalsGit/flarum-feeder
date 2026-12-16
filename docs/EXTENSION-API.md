@@ -47,7 +47,7 @@ Listeners run synchronously inside the feed run. A listener that throws marks th
 
 ## Data objects
 
-### `Data\FeedItemData` (immutable, draft)
+### `Data\FeedItemData` (immutable, stable)
 
 Normalized feed entry, independent of the parsing library.
 
@@ -67,7 +67,7 @@ Normalized feed entry, independent of the parsing library.
 | `contentHash` | `string` | sha256 of title + content, for update detection. |
 | `media` | `FeedItemMedia[]` | Every image, video, sound or other file found in the item (see below). Empty when there is none. |
 
-### `Data\FeedItemMedia` (immutable, draft)
+### `Data\FeedItemMedia` (immutable, stable)
 
 One media of a feed item. For example, to know whether an item has a video, look for `kind === FeedItemMedia::KIND_VIDEO` in `$item->media`.
 
@@ -112,7 +112,7 @@ new PublishPayload(
 
 ## Content conversion
 
-### `Content\ContentConverter` (draft)
+### `Content\ContentConverter` (draft; `toPlainText()` and `escapeMarkdown()` are stable)
 
 Use it whenever you turn feed HTML into post content. Dangerous elements (`script`, `style`, `iframe`, forms, media embeds...) are removed with their content, every attribute except `href`, `src`, `alt`, `title` is dropped, and only `http`/`https` links and images are kept (relative ones resolved against the base URL).
 
@@ -125,7 +125,7 @@ Use it whenever you turn feed HTML into post content. Dangerous elements (`scrip
 
 Events and publishers receive these Eloquent models. Read them freely; write only through the documented helpers (for example `setSetting()`), never add columns to their tables.
 
-### `Feed` (stable; its relations, except `user`, are draft)
+### `Feed` (stable; its relations, except `user` and `items()`, are draft)
 
 Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them), `currentItems()` (without the hidden ones, see `gone_at`) and `createdDiscussions()` (the discussions whose first post is an item's post; one row per item, so use distinct IDs).
 
@@ -149,7 +149,7 @@ $feed->save();
 
 `for(Feed $feed): ?User` returns the user a feed publishes as: its author, else the default author, else the main admin. `null` when there is none at all. Get the service from the container (constructor injection).
 
-### `FeedItem` (draft)
+### `FeedItem` (draft; `guid_hash` is stable)
 
 Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `created_at`.
 
@@ -171,7 +171,7 @@ Fired once per **new** item (not already imported), before filtering. Informatio
 - `Feed $feed`
 - `FeedItemData $item`
 
-### `FeedItemFiltering` (draft, cancellable)
+### `FeedItemFiltering` (stable, cancellable)
 
 Decide whether the item is imported.
 
@@ -186,7 +186,7 @@ For a manual feed it fires twice for a published item: when the item is fetched,
 
 The item row is stored right after this event, so an item that fails later is never fetched again either (status `failed`, with its error).
 
-### `BeforePublish` (draft, mutable)
+### `BeforePublish` (stable, mutable)
 
 Last chance to change what gets published.
 
