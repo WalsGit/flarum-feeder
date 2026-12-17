@@ -436,6 +436,44 @@ extend(PublishItemsModal.prototype, 'fields', function (items) {
 - Values an extension can read, **read-only**: `attrs.feed` (the feed, with its saved values: `attrs.feed.publisher()` is its publisher's key) and `attrs.item` (the item to publish, `undefined` when all pending items are published). Other members of these two models are not part of the contract.
 - A field added here is only displayed: its value is not sent with the publication.
 
+## Admin tabs (`FeedsPage`, ItemList) (draft)
+
+The extension page (`FeedsPage`) shows a menu of tabs built from an `ItemList`, so other extensions add their own tab:
+
+```ts
+import app from 'flarum/admin/app';
+import { extend } from 'flarum/common/extend';
+import FeedsPage from 'ext:walsgit/flarum-feeder/admin/components/FeedsPage';
+
+extend(FeedsPage.prototype, 'tabs', function (items) {
+  items.add('templates', {
+    label: app.translator.trans('acme-templates.admin.templates_tab'),
+    icon: 'fas fa-file-alt',
+    content: () => <TemplatesTab templateId={m.route.param('template')} onopen={(id: string) => this.go('templates', { template: id })} />,
+  });
+});
+```
+
+- `tabs(): ItemList<FeederTab>`: the tabs, in the menu's order. The key is the tab's value in the URL (`?tab=<key>`). A `FeederTab` (type exported by the same module) holds:
+  - `label: Mithril.Children`: the button's text, from your locale file.
+  - `icon: string`: Font Awesome classes, such as `fas fa-file-alt`.
+  - `content: () => Mithril.Children`: the tab's content, called on every render, only while the tab is selected.
+- `go(tab: string, params: Record<string, string> = {})`: opens a tab, with extra URL parameters (`?tab=<tab>&<params>`). Read them back with `m.route.param(name)`. `id` and `tab` are set by `go()` and cannot be passed in `params`.
+- `activeTab(): string`, **read-only**: the key of the selected tab.
+- A tab whose key is not in `tabs()` (for example, the extension that added it was disabled) opens the `feeds` tab.
+
+Keys of the items in `tabs()`:
+
+| Key | Priority | Content |
+|---|---|---|
+| `feeds` | 100 | The feeds, with their own views (see below) |
+| `settings` | -10 | The extension's settings |
+
+A tab added with the default priority (0) sits between them.
+
+- `edit` and `items` are reserved keys: they are views of the `feeds` tab (`?tab=edit` for a new feed, `?tab=edit&feed=ID` for a feed's form, `?tab=items&feed=ID` for its items), and keep that tab selected. Do not add tabs with these keys.
+- Do not remove the `feeds` tab: it is the page's fallback.
+
 ## Planned hooks (not implemented yet)
 
 Needed by premium features. Each one is added here and in the free extension **before** the feature using it.
