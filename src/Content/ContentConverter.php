@@ -208,10 +208,7 @@ class ContentConverter
     }
 
     /**
-     * A Markdown link to $url, or null if the URL is not http(s).
-     */
-    /**
-     * A Markdown image (null unless the URL is http/https).
+     * A Markdown image: "!" followed by link($alt, $url), or null when url($url) is null.
      */
     public function image(string $alt, ?string $url): ?string
     {
@@ -220,17 +217,25 @@ class ContentConverter
         return $link !== null ? '!'.$link : null;
     }
 
+    /**
+     * A Markdown link: "[" escapeMarkdown($text) "](" url($url) ")", or null when url($url) is null.
+     */
     public function link(string $text, ?string $url): ?string
+    {
+        $url = $this->url($url);
+
+        return $url === null ? null : '['.$this->escapeMarkdown($text).']('.$url.')';
+    }
+
+    /**
+     * The address checked and encoded for a Markdown link or image, or null if it is not usable
+     * (not http/https, invalid host). Not escaped as text: an "@" in it could be read as a mention.
+     */
+    public function url(?string $url): ?string
     {
         $url = $url === null ? null : $this->safeUrl($url, null);
 
-        if ($url === null) {
-            return null;
-        }
-
-        $url = str_replace([' ', '(', ')'], ['%20', '%28', '%29'], $url);
-
-        return '['.$this->escapeMarkdown($text).']('.$url.')';
+        return $url === null ? null : str_replace([' ', '(', ')'], ['%20', '%28', '%29'], $url);
     }
 
     private function sanitize(string $html, ?string $baseUrl, bool $forMarkdown = false): string

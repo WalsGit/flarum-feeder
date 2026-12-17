@@ -72,6 +72,20 @@ class ContentConverterTest extends TestCase
         $this->assertSame('http:// [x](https://e.com/@admin)', $converter->toMarkdown('http://<a href="https://e.com/@admin">x</a>'));
     }
 
+    public function test_url_is_the_address_used_by_links_and_images(): void
+    {
+        $converter = new ContentConverter();
+
+        $this->assertSame('https://xn--9ca.com/a%20b%281%29', $converter->url(' https://é.com/a b(1) '));
+        $this->assertNull($converter->url('javascript:alert(1)'));
+        $this->assertNull($converter->url('/relative'));
+        $this->assertNull($converter->url(''));
+        $this->assertNull($converter->url(null));
+        $this->assertSame('[x](https://xn--9ca.com/a%20b%281%29)', $converter->link('x', 'https://é.com/a b(1)'));
+        $this->assertSame('![x](https://xn--9ca.com/a%20b%281%29)', $converter->image('x', 'https://é.com/a b(1)'));
+        $this->assertNull($converter->image('x', 'ftp://e.com/a.png'));
+    }
+
     public function test_huge_html_is_cut_before_it_is_converted(): void
     {
         $html = '<p>start</p>'.str_repeat(' ', ContentConverter::MAX_HTML_BYTES).'<p>end</p>';
