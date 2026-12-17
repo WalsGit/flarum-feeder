@@ -7,6 +7,7 @@ import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import Switch from 'flarum/common/components/Switch';
 import isExtensionEnabled from 'flarum/admin/utils/isExtensionEnabled';
 import extractText from 'flarum/common/utils/extractText';
+import ItemList from 'flarum/common/utils/ItemList';
 import humanTime from 'flarum/common/utils/humanTime';
 import type Mithril from 'mithril';
 import tagsLabel from 'ext:flarum/tags/common/helpers/tagsLabel';
@@ -19,11 +20,18 @@ const schedulerDocsLink = <a href="https://docs.flarum.org/scheduler/#ok-lets-ge
 
 const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.admin.feeds.${key}`, params);
 
-type Tab = 'feeds' | 'settings' | 'edit' | 'items';
+/** A tab of the extension page's menu (see `FeedsPage.tabs()`). */
+export interface FeederTab {
+  label: Mithril.Children;
+  /** Font Awesome classes, such as `fas fa-rss`. */
+  icon: string;
+  /** The tab's content, called on every render of the active tab only. */
+  content: () => Mithril.Children;
+}
 
 /**
- * The extension page, with a menu like walsgit/recycle-bin: the feeds, one feed's form,
- * one feed's items, and the settings. The view is kept in the URL (?tab=…&feed=…).
+ * The extension page, with a menu like walsgit/recycle-bin: the feeds (with one feed's form
+ * or items), the settings, and the tabs added by other extensions. The view is kept in the URL (?tab=…&feed=…).
  */
 export default class FeedsPage extends ExtensionPage {
   loadingFeeds = true;
@@ -58,34 +66,65 @@ export default class FeedsPage extends ExtensionPage {
     return isExtensionEnabled('flarum-tags');
   }
 
-  go(tab: Tab, feed?: Feed) {
+  /**
+   * Opens a tab (or one of the feeds tab's views: `edit`, `items`), with extra URL parameters.
+   */
+  go(tab: string, params: Record<string, string> = {}) {
     this.loadedView = '';
-    m.route.set(app.route('extension', { id: this.extension.id, tab, ...(feed ? { feed: feed.id() } : {}) }));
+    m.route.set(app.route('extension', { ...params, id: this.extension.id, tab }));
   }
 
-  content(vnode: Mithril.VnodeDOM<any, this>) {
-    const tab = (m.route.param('tab') as Tab) || 'feeds';
+  /**
+   * The menu's tabs, keyed by the value of `?tab=`.
+   */
+  tabs(): ItemList<FeederTab> {
+    const items = new ItemList<FeederTab>();
+
+    items.add('feeds', { label: t('feeds_tab'), icon: 'fas fa-rss', content: () => this.feedsTabContent() }, 100);
+    items.add('settings', { label: t('settings_tab'), icon: 'fas fa-cog', content: () => this.settingsContent() }, -10);
+
+    return items;
+  }
+
+  /**
+   * The key of the selected tab: the feeds tab for its own views (`edit`, `items`) and for unknown tabs.
+   */
+  activeTab(tabs: ItemList<FeederTab> = this.tabs()): string {
+    const tab = m.route.param('tab');
+
+    return tab && tab !== 'edit' && tab !== 'items' && tabs.has(tab) ? tab : 'feeds';
+  }
+
+  content() {
+    const tabs = this.tabs();
+    const active = this.activeTab(tabs);
 
     return (
       <div className="ExtensionPage-settings Feeder">
         <div className="Feeder-menu">
           <div className="container">
-            <Button className={`Button ${tab !== 'settings' ? 'item-selected' : ''}`} icon="fas fa-rss" onclick={() => this.go('feeds')}>
-              {t('feeds_tab')}
-            </Button>
-            <Button className={`Button ${tab === 'settings' ? 'item-selected' : ''}`} icon="fas fa-cog" onclick={() => this.go('settings')}>
-              {t('settings_tab')}
-            </Button>
+            {tabs.toArray().map((tab) => (
+              <Button
+                key={tab.itemName}
+                className={`Button ${tab.itemName === active ? 'item-selected' : ''}`}
+                icon={tab.icon}
+                onclick={() => this.go(tab.itemName)}
+              >
+                {tab.label}
+              </Button>
+            ))}
           </div>
         </div>
-        <div className="container Feeder-container">{this.tabContent(tab, vnode)}</div>
+        <div className="container Feeder-container">{tabs.get(active).content()}</div>
       </div>
     );
   }
 
-  tabContent(tab: Tab, vnode: Mithril.VnodeDOM<any, this>): Mithril.Children {
-    if (tab === 'settings') return this.settingsContent();
-
+  /**
+   * The feeds tab: the list, or one feed's form (`?tab=edit`) or items (`?tab=items`).
+   */
+  feedsTabContent(): Mithril.Children {
+    const tab = m.route.param('tab');
     const feedId = m.route.param('feed');
 
     if (tab === 'edit' && !feedId) {
@@ -129,7 +168,7 @@ export default class FeedsPage extends ExtensionPage {
   saved(feed: Feed, close: boolean): Promise<void> | void {
     // A new feed is fetched right away, then its items are shown; the fetch reports instead of "saved".
     if (!m.route.param('feed') && feed.isEnabled()) {
-      return this.run(feed, 'fetch').finally(() => this.go('items', feed));
+      return this.run(feed, 'fetch').finally(() => this.go('items', { feed: feed.id()! }));
     }
 
     app.alerts.show({ type: 'success' }, t('saved'));
@@ -215,11 +254,11 @@ export default class FeedsPage extends ExtensionPage {
         </td>
         <td>
           <div className="wfd-items">
-            <Button className="Button Button--link" onclick={() => this.go('items', feed)}>
+            <Button className="Button Button--link" onclick={() => this.go('items', { feed: feed.id()! })}>
               {t('items_link', { count: feed.itemCount() })}
             </Button>
             {feed.pendingItemCount() > 0 && (
-              <Button className="Button Button--link" icon="fas fa-hourglass-half" onclick={() => this.go('items', feed)}>
+              <Button className="Button Button--link" icon="fas fa-hourglass-half" onclick={() => this.go('items', { feed: feed.id()! })}>
                 {t('pending_items', { count: feed.pendingItemCount() })}
               </Button>
             )}
@@ -245,7 +284,7 @@ export default class FeedsPage extends ExtensionPage {
             icon="fas fa-list"
             aria-label={extractText(t('items_button'))}
             title={extractText(t('items_button'))}
-            onclick={() => this.go('items', feed)}
+            onclick={() => this.go('items', { feed: feed.id()! })}
           />
           <Button
             className="Button Button--icon"
@@ -261,7 +300,7 @@ export default class FeedsPage extends ExtensionPage {
             icon="fas fa-pencil-alt"
             aria-label={extractText(t('edit_button'))}
             title={extractText(t('edit_button'))}
-            onclick={() => this.go('edit', feed)}
+            onclick={() => this.go('edit', { feed: feed.id()! })}
           />
           <Button
             className="Button Button--icon Button--danger"
