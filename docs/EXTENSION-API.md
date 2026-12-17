@@ -484,7 +484,7 @@ extend(PublishItemsModal.prototype, 'fields', function (items) {
 - Values an extension can read, **read-only**: `attrs.feed` (the feed, with its saved values: `attrs.feed.publisher()` is its publisher's key) and `attrs.item` (the item to publish, `undefined` when all pending items are published). Other members of these two models are not part of the contract.
 - A field added here is only displayed: its value is not sent with the publication.
 
-## Admin tabs (`FeedsPage`, ItemList) (draft)
+## Admin tabs (`FeedsPage`, ItemList) (stable)
 
 The extension page (`FeedsPage`) shows a menu of tabs built from an `ItemList`, so other extensions add their own tab:
 
