@@ -112,14 +112,19 @@ new PublishPayload(
 
 ## Content conversion
 
-### `Content\ContentConverter` (draft; `toPlainText()` and `escapeMarkdown()` are stable)
+### `Content\ContentConverter` (stable)
 
 Use it whenever you turn feed HTML into post content. Dangerous elements (`script`, `style`, `iframe`, forms, media embeds...) are removed with their content, every attribute except `href`, `src`, `alt`, `title` is dropped, and only `http`/`https` links and images are kept (relative ones resolved against the base URL).
 
-- `toMarkdown(string $html, ?string $baseUrl = null): string`: sanitized Markdown, capped at 50,000 characters.
+- `toMarkdown(string $html, ?string $baseUrl = null): string`: sanitized Markdown, at most `ContentConverter::MAX_MARKDOWN_LENGTH` (50,000) characters plus a final `…` when cut. Stable: the signature and these guarantees (only the elements and links above, `@` escaped so no member is mentioned). Not stable: the exact Markdown text, which may change with escaping fixes or a new version of the conversion library. Compare rendered output, not strings.
 - `toPlainText(string $html): string`: one line of plain text.
-- `excerpt(string $html, int $length): string`: plain text cut at a word boundary, escaped for Markdown. `http(s)` addresses in it become links, so the Markdown can be longer than `$length`.
-- `escapeMarkdown(string $text): string`, `link(string $text, ?string $url): ?string` and `image(string $alt, ?string $url): ?string` (null unless http/https). `link()` also returns null when the host name is invalid, and writes accented host names in their `xn--` form.
+- `excerpt(string $html, int $length): string`: plain text cut at a word boundary (a final `…` when cut), escaped for Markdown. `http(s)` addresses in it become links, so the Markdown can be longer than `$length`.
+- `escapeMarkdown(string $text): string`: plain text that renders as written, `@` escaped.
+- `url(?string $url): ?string`: the address checked and encoded for a Markdown link or image, or `null` when it is not usable (not `http`/`https`, empty, relative, invalid host name). Accented host names are written in their `xn--` form; spaces and parentheses are percent-encoded. It is **not** escaped as text: use it only as a link or image destination, never in the text itself (an `@` in it could mention a member).
+- `link(string $text, ?string $url): ?string`: exactly `'['.escapeMarkdown($text).']('.url($url).')'`, or `null` when `url($url)` is `null`.
+- `image(string $alt, ?string $url): ?string`: exactly `'!'.link($alt, $url)`, or `null` when `url($url)` is `null`.
+
+Public members not listed here (`neutralizeMentions()`, `MAX_HTML_BYTES`) are internal.
 
 ## Models
 
@@ -220,7 +225,7 @@ It is not part of a feed run. In a listener:
 
 ## Configuration (draft)
 
-- Flarum setting `walsgit-feeder.excerpt_length` (default `500`): excerpt length in characters.
+- Flarum setting `walsgit-feeder.excerpt_length` (stable; default `500`): excerpt length in characters (`0` or less = the default), passed to `ContentConverter::excerpt()` when the feed's `full_content` is off.
 - Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later). Manual feeds are not limited (they only store items).
 - Flarum setting `walsgit-feeder.first_run_max_items` (default `50`): entries kept at a feed's first run, newest first; older ones are stored as `skipped`.
 - Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
