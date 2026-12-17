@@ -35,6 +35,7 @@ use Walsgit\Feeder\Parser\FeedParser;
 use Walsgit\Feeder\Publisher\ChecksFeed;
 use Walsgit\Feeder\Publisher\ErrorMessage;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
+use Walsgit\Feeder\Publisher\PublishingContext;
 
 /**
  * Runs one feed through the pipeline described in docs/EXTENSION-API.md:
@@ -61,6 +62,7 @@ class FeedProcessor
         private readonly FeedSchedule $schedule,
         private readonly FeedLogger $log,
         private readonly FeedAuthor $author,
+        private readonly PublishingContext $publishing,
     ) {
     }
 
@@ -350,11 +352,13 @@ class FeedProcessor
             $payload = $this->payload($feed, $item, $actor, $useItemDate ?? $feed->use_item_date);
             $this->events->dispatch(new BeforePublish($feed, $feedItem, $item, $payload));
 
-            $published = $this->publishers->get($feed->publisher)?->publish($feed, $feedItem, $payload);
+            $publisher = $this->publishers->get($feed->publisher);
 
-            if ($published === null) {
+            if ($publisher === null) {
                 throw new FeedRunException("Unknown publisher \"$feed->publisher\"");
             }
+
+            $published = $this->publishing->run($feed, $feedItem, fn () => $publisher->publish($feed, $feedItem, $payload));
 
             $feedItem->status = FeedItem::STATUS_PUBLISHED;
             $feedItem->discussion_id = $published->discussionId;

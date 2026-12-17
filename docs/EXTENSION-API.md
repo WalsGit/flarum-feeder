@@ -30,7 +30,7 @@ ChecksFeed::check()            (automatic feeds, if the publisher implements it)
   → manual feed (auto_publish off): stop here, the item stays pending
   → build PublishPayload
   → BeforePublish              (mutable payload)
-  → Publisher::publish()
+  → Publisher::publish()        (inside PublishingContext)
   → store result (status published, or failed)
   → ItemPublished
 ```
@@ -306,6 +306,54 @@ Another extension may get it from the container and call it to create a discussi
 ```php
 $result = $this->discussionPublisher->publish($feed, new FeedItem(), $payload);
 ```
+
+### `Publisher\PublishingContext` (stable)
+
+Tells which feed item is being published while a publisher's `publish()` runs, so code that only sees Flarum's own events or permission checks can recognize imported content: a policy, a `Flarum\Post\Event\Saving` listener, a notification blueprint... Get the shared service from the container (constructor injection).
+
+- `feed(): ?Feed`: the feed being published.
+- `feedItem(): ?FeedItem`: its stored item, with status `pending` (the result is stored after `publish()` returns).
+
+Both are `null` outside a publication. Other public members are internal.
+
+- It is set around every call to `Publisher::publish()` made by the pipeline, whatever the publisher: automatic runs, `fetch`, `retry-failed` and `publish-pending`. It is cleared when `publish()` returns or throws.
+- It is `null` in `BeforePublish` and `ItemPublished`, which come before and after: use their own `$feed` and `$feedItem`.
+- It is not set when an extension calls a publisher itself, such as `DiscussionPublisher` (unless that call happens during a publication: it then belongs to it).
+- Nesting: if a publication starts another one, `feed()` and `feedItem()` give the innermost; the outer one is current again once the inner one ends, even after an exception.
+- It is a value read on demand: it does not depend on the order of listeners or policies.
+
+Example: content from the feeds whose `acme.require_approval` setting is on waits for approval with `flarum/approval`, which checks `startWithoutApproval` (new discussion) or `replyWithoutApproval` (reply) on the discussion when the post is saved:
+
+```php
+use Flarum\Discussion\Discussion;
+use Flarum\User\Access\AbstractPolicy;
+use Flarum\User\User;
+use Walsgit\Feeder\Publisher\PublishingContext;
+
+class FeedApprovalPolicy extends AbstractPolicy
+{
+    public function __construct(private PublishingContext $publishing)
+    {
+    }
+
+    public function startWithoutApproval(User $actor, Discussion $discussion): ?string
+    {
+        return $this->publishing->feed()?->setting('acme.require_approval') ? $this->forceDeny() : null;
+    }
+
+    public function replyWithoutApproval(User $actor, Discussion $discussion): ?string
+    {
+        return $this->startWithoutApproval($actor, $discussion);
+    }
+}
+
+// extend.php
+(new Extend\Policy())->modelPolicy(Discussion::class, FeedApprovalPolicy::class),
+```
+
+- Return `null` when `feed()` is `null`: the feed's author may also post by hand, and the rule must not apply then.
+- `forceDeny()` wins over every other policy, also for an admin author.
+- The item is still stored as `published`: Feeder handed it to Flarum, and whether it is approved is Flarum's business (`$discussion->is_approved`, `$post->is_approved`). If a moderator deletes the discussion instead of approving it, the item keeps its status, with `discussion_id` / `post_id` set to `null`, and is never imported again.
 
 ### Registering a publisher: `Extend\Feeder` (stable)
 
