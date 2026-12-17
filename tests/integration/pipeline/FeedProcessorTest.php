@@ -15,6 +15,7 @@ use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Extend;
 use Flarum\Foundation\Paths;
+use Flarum\Post\Event\Saving as PostSaving;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
@@ -32,7 +33,9 @@ use Walsgit\Feeder\Http\FeedFetcher;
 use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
 use Walsgit\Feeder\Publisher\DiscussionPublisher;
+use Walsgit\Feeder\Publisher\PublishingContext;
 use Walsgit\Feeder\Tests\integration\CheckedPublisher;
+use Walsgit\Feeder\Tests\integration\FeedApprovalPolicy;
 
 class FeedProcessorTest extends TestCase
 {
@@ -306,6 +309,64 @@ class FeedProcessorTest extends TestCase
         $item = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
         $this->assertSame(FeedItem::STATUS_FAILED, $item->status);
         $this->assertNotEmpty($item->error);
+    }
+
+    public function test_flarum_listeners_know_which_item_is_being_published(): void
+    {
+        $seen = [];
+        $this->extend(
+            (new Extend\Event())
+                ->listen(BeforePublish::class, function () use (&$seen) {
+                    $seen[] = ['before', $this->publishing()->feed()];
+                })
+                ->listen(PostSaving::class, function () use (&$seen) {
+                    $seen[] = ['saving', $this->publishing()->feed()?->id, $this->publishing()->feedItem()?->guid];
+                })
+        );
+
+        $feed = $this->feed();
+        $this->processor([$this->rss()])->process($feed);
+
+        $this->assertContains(['saving', $feed->id, 'urn:example:1'], $seen);
+        $this->assertCount(3, array_filter($seen, fn ($entry) => $entry[0] === 'saving' && $entry[1] === $feed->id));
+        $this->assertContains(['before', null], $seen, 'BeforePublish comes before the publication.');
+        $this->assertNull($this->publishing()->feed(), 'Nothing is left after the run.');
+    }
+
+    public function test_nothing_is_left_when_a_publication_fails(): void
+    {
+        $result = $this->processor([$this->rss()])->process($this->feed(['tag_ids' => [2]]));
+
+        $this->assertSame(3, $result->failed);
+        $this->assertNull($this->publishing()->feed());
+        $this->assertNull($this->publishing()->feedItem());
+    }
+
+    public function test_a_policy_can_require_approval_for_one_feed(): void
+    {
+        // What flarum/approval checks when a post is saved, granted to members as it does by default.
+        $this->prepareDatabase(['group_permission' => [['permission' => 'discussion.startWithoutApproval', 'group_id' => 3]]]);
+        $this->extend((new Extend\Policy())->modelPolicy(Discussion::class, FeedApprovalPolicy::class));
+
+        $withoutApproval = [];
+        $this->extend((new Extend\Event())->listen(PostSaving::class, function (PostSaving $event) use (&$withoutApproval) {
+            $withoutApproval[$this->publishing()->feed()?->title][] = $event->actor->can('startWithoutApproval', $event->post->discussion);
+        }));
+
+        $processor = $this->processor([$this->rss(), $this->rss()]);
+        $processor->process($this->feed(['title' => 'moderated', 'settings' => ['test' => ['require_approval' => true]]]));
+        $processor->process($this->feed(['title' => 'trusted']));
+
+        $this->assertSame([false, false, false], $withoutApproval['moderated']);
+        $this->assertSame([true, true, true], $withoutApproval['trusted']);
+
+        $discussion = Discussion::query()->firstOrFail();
+        $this->assertTrue(User::query()->findOrFail(2)->can('startWithoutApproval', $discussion), 'The author keeps the right outside a publication.');
+    }
+
+    private function publishing(): PublishingContext
+    {
+        return $this->app()->getContainer()->make(PublishingContext::class);
     }
 
     public function test_unknown_publisher_fails_the_run_without_reading_items(): void
