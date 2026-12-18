@@ -20,6 +20,10 @@ export default class FeedItem extends Model {
   sourcePublishedAt() {
     return Model.attribute('sourcePublishedAt', Model.transformDate).call(this);
   }
+  /** Set when an extension deferred the item's publication. */
+  publishAfter() {
+    return Model.attribute('publishAfter', Model.transformDate).call(this);
+  }
   createdAt() {
     return Model.attribute('createdAt', Model.transformDate).call(this);
   }

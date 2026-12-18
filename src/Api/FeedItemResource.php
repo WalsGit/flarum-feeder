@@ -45,6 +45,7 @@ class FeedItemResource extends AbstractDatabaseResource
             Schema\Str::make('status'),
             Schema\Str::make('error')->nullable(),
             Schema\DateTime::make('sourcePublishedAt')->property('source_published_at')->nullable(),
+            Schema\DateTime::make('publishAfter')->property('publish_after')->nullable(),
             Schema\DateTime::make('createdAt')->property('created_at')->nullable(),
 
             Schema\Relationship\ToOne::make('discussion')

@@ -19,7 +19,7 @@ walsgit-feeder:
       last_fetched: "Récupéré {time}"
       never_fetched: Jamais récupéré
       fetch_button: Récupérer maintenant
-      fetch_done: "Flux récupéré : {published, plural, one {# publié} other {# publiés}}, {failed, plural, one {# en échec} other {# en échec}}."
+      fetch_done: "Flux récupéré : {published, plural, one {# publié} other {# publiés}}{deferred, plural, =0 {} one {, # prévu plus tard} other {, # prévus plus tard}}, {failed, plural, one {# en échec} other {# en échec}}."
       fetch_done_manual: "Flux récupéré : {pending, plural, one {# nouvel article} other {# nouveaux articles}} à publier, {failed, plural, one {# en échec} other {# en échec}}."
       pending_items: "{count, plural, one {# en attente de publication} other {# en attente de publication}}"
       retry_button: Relancer les articles en échec
@@ -86,6 +86,7 @@ walsgit-feeder:
       status_failed: En échec
       status_pending: En attente
       status_skipped: Ignoré
+      scheduled: "Prévu le {date}"
       back_button: Retour aux flux
 
     publishers:

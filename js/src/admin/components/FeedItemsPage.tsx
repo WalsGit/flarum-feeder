@@ -102,7 +102,12 @@ export default class FeedItemsPage extends Component<IFeedItemsPageAttrs> {
                       )}
                       {item.error() && <div className="helpText wfd-error">{item.error()}</div>}
                     </td>
-                    <td className={`wfd-status wfd-status--${item.status()}`}>{t(`status_${item.status()}`)}</td>
+                    <td className={`wfd-status wfd-status--${item.status()}`}>
+                      {t(`status_${item.status()}`)}
+                      {item.status() === 'pending' && feed.autoPublish() && item.publishAfter() && (
+                        <div className="helpText">{t('scheduled', { date: dayjs(item.publishAfter()).format('LLL') })}</div>
+                      )}
+                    </td>
                     <td>{item.sourcePublishedAt() ? humanTime(item.sourcePublishedAt()!) : '–'}</td>
                     <td>{item.createdAt() ? humanTime(item.createdAt()!) : '–'}</td>
                     <td>

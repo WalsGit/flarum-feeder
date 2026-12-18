@@ -322,6 +322,7 @@ class FeedResource extends AbstractDatabaseResource
                     return $result instanceof FeedRunResult ? [
                         'published' => $result->published,
                         'pending' => $result->pending,
+                        'deferred' => $result->deferred,
                         'failed' => $result->failed,
                         'filtered' => $result->filtered,
                         'gone' => $result->gone,

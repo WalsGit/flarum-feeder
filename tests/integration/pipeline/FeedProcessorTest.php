@@ -22,10 +22,12 @@ use Flarum\User\User;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Event\BeforePublish;
 use Walsgit\Feeder\Event\FeedItemFiltering;
+use Walsgit\Feeder\Event\FeedItemScheduling;
 use Walsgit\Feeder\Extend\Feeder;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
@@ -41,6 +43,16 @@ class FeedProcessorTest extends TestCase
 {
     // A public IP literal: no DNS lookup, and the mock handler never touches the network.
     private const FEED_URL = 'https://93.184.215.14/feed.xml';
+
+    /** @var list<array{request: \Psr\Http\Message\RequestInterface}> requests sent by the fetcher */
+    private array $requests = [];
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
 
     protected function setUp(): void
     {
@@ -70,7 +82,9 @@ class FeedProcessorTest extends TestCase
      */
     private function processor(array $responses): FeedProcessor
     {
-        $client = new Client(['handler' => HandlerStack::create(new MockHandler($responses))]);
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($this->requests));
+        $client = new Client(['handler' => $stack]);
         $this->app()->getContainer()->instance(FeedFetcher::class, new FeedFetcher($client));
 
         return $this->app()->getContainer()->make(FeedProcessor::class);
@@ -741,5 +755,160 @@ class FeedProcessorTest extends TestCase
         $this->assertSame('database refused the row', $feed->last_error);
         $this->assertSame(1, $feed->error_count);
         $this->assertNotNull($feed->next_fetch_at, 'The next run is planned: the feed is not retried at every run.');
+    }
+
+    /**
+     * Defers the items not deferred yet by $minutes, and records the events seen.
+     *
+     * @param list<array{guid: string, deferredBefore: bool, runCount: int}> $seen
+     */
+    private function deferNewItems(int $minutes, array &$seen = [], ?string $guid = null): void
+    {
+        $this->extend((new Extend\Event())->listen(FeedItemScheduling::class, function (FeedItemScheduling $event) use ($minutes, &$seen, $guid) {
+            $seen[] = ['guid' => $event->item->guid, 'deferredBefore' => $event->feedItem->publish_after !== null, 'runCount' => $event->runCount];
+
+            if ($event->feedItem->publish_after === null && ($guid === null || $event->item->guid === $guid)) {
+                $event->defer(Carbon::now()->addMinutes($minutes));
+            }
+        }));
+    }
+
+    public function test_a_deferred_item_is_published_by_the_first_run_after_its_date(): void
+    {
+        Carbon::setTestNow('2026-12-18 12:00:00');
+        $seen = [];
+        $this->deferNewItems(30, $seen, 'urn:example:2');
+        $feed = $this->feed();
+
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        $this->assertSame(2, $result->published);
+        $this->assertSame(1, $result->deferred);
+        $item = FeedItem::query()->where('guid', 'urn:example:2')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_PENDING, $item->status);
+        $this->assertSame('2026-12-18 12:30:00', $item->publish_after?->toDateTimeString());
+        // Run again at the item's date, not after the feed's 60-minute interval.
+        $this->assertSame('2026-12-18 12:30:00', $feed->refresh()->next_fetch_at?->toDateTimeString());
+
+        // Not due yet: nothing to publish, and the HTTP cache is still used.
+        Carbon::setTestNow('2026-12-18 12:10:00');
+        $this->processor([new Response(304)])->process($feed);
+        $this->assertTrue($this->requests[1]['request']->hasHeader('If-None-Match'));
+        $this->assertSame(FeedItem::STATUS_PENDING, $item->refresh()->status);
+
+        // Due: the feed is read in full again (a 304 would leave nothing to publish).
+        Carbon::setTestNow('2026-12-18 12:31:00');
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        $this->assertFalse($this->requests[2]['request']->hasHeader('If-None-Match'));
+        $this->assertSame(1, $result->published);
+        $this->assertSame(0, $result->deferred);
+        $this->assertSame(FeedItem::STATUS_PUBLISHED, $item->refresh()->status);
+        $this->assertSame('2026-12-18 12:30:00', $item->publish_after?->toDateTimeString()); // kept
+        $this->assertSame(3, Discussion::query()->count());
+        $this->assertSame('2026-12-18 13:31:00', $feed->refresh()->next_fetch_at?->toDateTimeString());
+
+        // Fired again for the due item, which listeners recognize.
+        $this->assertSame(['guid' => 'urn:example:2', 'deferredBefore' => true, 'runCount' => 0], end($seen));
+    }
+
+    public function test_the_latest_date_wins_and_past_dates_are_ignored(): void
+    {
+        Carbon::setTestNow('2026-12-18 12:00:00');
+
+        foreach ([120, -10, 60, 0] as $minutes) {
+            $this->extend((new Extend\Event())->listen(FeedItemScheduling::class, fn (FeedItemScheduling $event) => $event->defer(Carbon::now()->addMinutes($minutes))));
+        }
+
+        $result = $this->processor([$this->rss()])->process($this->feed());
+
+        $this->assertSame(3, $result->deferred);
+        $this->assertSame(['2026-12-18 14:00:00'], FeedItem::query()->get()->map(fn (FeedItem $item) => $item->publish_after?->toDateTimeString())->unique()->values()->all());
+
+        $event = new FeedItemScheduling(new Feed(), new FeedItem(), $this->anyItem(), 0);
+        $event->defer(Carbon::now());
+        $this->assertNull($event->deferredUntil());
+    }
+
+    private function anyItem(): \Walsgit\Feeder\Data\FeedItemData
+    {
+        return $this->app()->getContainer()->make(\Walsgit\Feeder\Parser\FeedParser::class)->parse((string) $this->rss()->getBody(), self::FEED_URL)[0];
+    }
+
+    public function test_due_items_go_first_and_count_in_the_run_limit(): void
+    {
+        Carbon::setTestNow('2026-12-18 12:00:00');
+        $seen = [];
+        $this->deferNewItems(10, $seen);
+        $this->setting('walsgit-feeder.max_items_per_run', '2');
+        $feed = $this->feed();
+
+        $result = $this->processor([$this->rss()])->process($feed);
+        $this->assertSame(2, $result->deferred);
+        $this->assertSame(1, $result->remaining);
+
+        Carbon::setTestNow('2026-12-18 12:11:00');
+        $seen = [];
+        $result = $this->processor([$this->rss()])->process($feed);
+
+        // The 2 due items take the 2 places: the third item is still not read.
+        $this->assertSame(2, $result->published);
+        $this->assertSame(1, $result->remaining);
+        $this->assertSame([0, 1], array_column($seen, 'runCount'));
+        $this->assertSame([true, true], array_column($seen, 'deferredBefore'));
+
+        // The new item is deferred in its turn.
+        Carbon::setTestNow('2026-12-18 12:16:00');
+        $result = $this->processor([$this->rss()])->process($feed);
+        $this->assertSame(1, $result->deferred);
+        $this->assertSame(0, $result->remaining);
+    }
+
+    public function test_a_deferred_item_gone_from_the_feed_is_hidden_not_published(): void
+    {
+        Carbon::setTestNow('2026-12-18 12:00:00');
+        $this->deferNewItems(30, guid: 'urn:example:2');
+        $feed = $this->feed();
+        $this->processor([$this->rss()])->process($feed);
+
+        Carbon::setTestNow('2026-12-18 12:31:00');
+        $result = $this->processor([$this->rssWithout('urn:example:2')])->process($feed);
+
+        $this->assertSame(0, $result->published);
+        $this->assertSame(['urn:example:2'], $this->goneItems());
+        // Hidden: it does not bring the next run forward.
+        $this->assertSame('2026-12-18 13:31:00', $feed->refresh()->next_fetch_at?->toDateTimeString());
+
+        // Back in the feed: shown again, and published by the following run (it is due).
+        Carbon::setTestNow('2026-12-18 13:32:00');
+        $result = $this->processor([$this->rss()])->process($feed);
+        $this->assertSame(0, $result->published);
+        $this->assertSame([], $this->goneItems());
+        $this->assertSame('2026-12-18 12:30:00', $feed->refresh()->next_fetch_at?->toDateTimeString());
+
+        $result = $this->processor([$this->rss()])->process($feed);
+        $this->assertSame(1, $result->published);
+    }
+
+    public function test_manual_publishing_never_defers(): void
+    {
+        Carbon::setTestNow('2026-12-18 12:00:00');
+        $seen = [];
+        $this->deferNewItems(30, $seen);
+        $feed = $this->feed();
+        $this->processor([$this->rss()])->process($feed);
+        $this->assertSame(3, FeedItem::query()->whereNotNull('publish_after')->count());
+
+        // The admin publishes a deferred item now.
+        $seen = [];
+        $result = $this->processor([$this->rss()])->publishPending($feed, (int) FeedItem::query()->value('id'));
+        $this->assertSame(1, $result->published);
+
+        // A manual feed only stores its items.
+        $feed->auto_publish = false;
+        $feed->save();
+        $this->processor([$this->rss()])->publishPending($feed);
+        $this->assertSame([], $seen);
+        $this->assertSame(3, Discussion::query()->count());
     }
 }

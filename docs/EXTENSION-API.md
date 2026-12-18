@@ -28,6 +28,7 @@ ChecksFeed::check()            (automatic feeds, if the publisher implements it)
   → FeedItemFiltering          (cancellable)
   → store feed item (status pending, or filtered if cancelled)
   → manual feed (auto_publish off): stop here, the item stays pending
+  → FeedItemScheduling         (deferrable: the item stays pending until its date)
   → build PublishPayload
   → BeforePublish              (mutable payload)
   → Publisher::publish()        (inside PublishingContext)
@@ -40,6 +41,8 @@ Only the first 500 entries of the document are read, at every run (feeds list th
 A feed's first run is the one with no item stored yet. Only its newest `walsgit-feeder.first_run_max_items` entries (default `50`) are kept. Of these, an automatic feed publishes none when `future_items_only` is on (the default), else only the newest `initial_items`. All the others are stored with status `skipped` and never reach the events, so later runs do not take them for new items.
 
 A feed with `auto_publish` off (manual publishing) stores its new items as `pending` and goes no further. An admin later publishes them (`publish-pending`, see the admin API): the feed is read again, and each pending item still in it goes through the rest of the pipeline, from `build PublishPayload`, inside that admin request. `FeedItemFiltering` is dispatched again first, with the item's current content (the source may have changed it since): a cancelled item is stored as `filtered` and not published. `FeedItemFetched` is not dispatched again. A manual feed's first run stores the items it keeps as `pending` (`future_items_only` and `initial_items` do not apply). The admin picks the date for each publication (now, or the item's date), whatever `use_item_date` says. An admin may also skip a pending item (status `skipped`), and still publish a skipped item later.
+
+An automatic feed may defer an item (`FeedItemScheduling`, see below): it stays `pending` with a `publish_after` date. The first run of the feed after that date reads the feed again (without `ETag` / `Last-Modified`, so never a 304) and takes the item through the pipeline again, before the new items: `FeedItemFiltering` (with its current content), `FeedItemScheduling` (it may be deferred again), then `BeforePublish` with a new payload, `Publisher::publish()` and `ItemPublished`. `FeedItemFetched` is not dispatched again. A feed is run at its earliest `publish_after` when that comes before its next planned run, so a deferred item is published within 5 minutes of its date (the scheduler's pace), unless the run fails (the backoff applies) or the feed is disabled. A deferred item that left the feed is hidden (`gone_at`) and not published. If it comes back, the run that sees it shows it again, and the following one (within 5 minutes) publishes it once its date has come.
 
 Item content is not stored, so an unpublished item that left the feed cannot be published. Each time the feed is read (a run, or `publish-pending`), its `pending`, `skipped` and `failed` items no longer in it get a `gone_at` date: the admin API leaves them out of its counts, lists and actions. Their row and status are kept; `gone_at` goes back to `null` if they come back, so they are never imported as new items. Nothing is hidden when the feed could not be read, did not change (304) or holds no item. `published` and `filtered` items are never hidden.
 
@@ -156,7 +159,7 @@ $feed->save();
 
 ### `FeedItem` (draft; `guid_hash` is stable)
 
-Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `created_at`.
+Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `publish_after` (set when an extension deferred it, see `FeedItemScheduling`; kept after the publication), `created_at`.
 
 - `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`, `STATUS_SKIPPED` (left out at the feed's first run, or skipped by an admin while pending).
 - A unique index on `(feed_id, guid_hash)` guarantees an entry is imported at most once per feed.
@@ -190,6 +193,57 @@ Several listeners may run; the first `cancel()` wins and later listeners still s
 For a manual feed it fires twice for a published item: when the item is fetched, then again when an admin publishes it (with the content read at that moment). Listeners must give the same answer for the same content.
 
 The item row is stored right after this event, so an item that fails later is never fetched again either (status `failed`, with its error).
+
+### `FeedItemScheduling` (draft, deferrable)
+
+Decide when an item of an **automatic** feed is published: now, or later. For rate limits, quiet hours, embargoes...
+
+- `Feed $feed`
+- `FeedItem $feedItem` (stored row, status `pending`)
+- `FeedItemData $item`
+- `int $runCount`: how many items this run already let through to publication (not deferred) before this one.
+- `defer(DateTimeInterface $until): void`: the item is not published now. It stays `pending` with `publish_after = $until`, and the first run after that date publishes it (see the pipeline). A date that is not in the future is ignored.
+- `deferredUntil(): ?DateTimeImmutable`: the date chosen so far, `null` = published now.
+
+Several listeners may defer the item: the latest date wins.
+
+When:
+
+- for each new item of an automatic feed, once stored (after `FeedItemFiltering`);
+- again for a deferred item when its date has come, so it can be deferred again. Recognize it with `$feedItem->publish_after !== null`, and do not defer it forever.
+
+It is **not** fired for manual publishing: a manual feed's runs only store items, and `publish-pending` publishes at once, deferred items included (the admin's choice wins). An admin can also skip a deferred item (`skip-pending`).
+
+Deferred items that are due are taken first in a run and count in `max_items_per_run`: those left over stay due, and the feed runs again 5 minutes later. A listener that throws marks the item as `failed`. If the feed is switched to manual publishing, its deferred items become ordinary pending items.
+
+Example: at most one item every 30 minutes for the feeds whose `acme.spacing` setting is on. The next free slot is kept in the feed's settings (see `Feed` for saving a feed during a run):
+
+```php
+use Carbon\Carbon;
+use Walsgit\Feeder\Event\FeedItemScheduling;
+
+class SpreadPublications
+{
+    public function handle(FeedItemScheduling $event): void
+    {
+        if (! $event->feed->setting('acme.spacing') || $event->feedItem->publish_after !== null) {
+            return; // not limited, or deferred before: its slot is already reserved
+        }
+
+        $feed = $event->feed->refresh();
+        $slot = Carbon::parse($feed->setting('acme.next_slot', 'now'))->max(Carbon::now());
+
+        if ($slot->isFuture()) {
+            $event->defer($slot);
+        }
+
+        $feed->setSetting('acme.next_slot', $slot->addMinutes(30)->toIso8601String());
+        $feed->save();
+    }
+}
+```
+
+At most N items per run of a feed: `if ($event->runCount >= N) $event->defer(Carbon::now()->addMinutes($interval));`, where `$interval` is the feed's own interval. Due items are offered first at the next run, so they take the N places before the new ones.
 
 ### `BeforePublish` (stable, mutable)
 
@@ -226,7 +280,7 @@ It is not part of a feed run. In a listener:
 ## Configuration (draft)
 
 - Flarum setting `walsgit-feeder.excerpt_length` (stable; default `500`): excerpt length in characters (`0` or less = the default), passed to `ContentConverter::excerpt()` when the feed's `full_content` is off.
-- Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): new items published per feed run; the rest wait for the next run (planned 5 minutes later). Manual feeds are not limited (they only store items).
+- Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): items published per feed run, due deferred items first, then new ones; the rest wait for the next run (planned 5 minutes later). Manual feeds are not limited (they only store items).
 - Flarum setting `walsgit-feeder.first_run_max_items` (default `50`): entries kept at a feed's first run, newest first; older ones are stored as `skipped`.
 - Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
 - Flarum setting `walsgit-feeder.backoff_max_hours` (default `24`, `0` = no backoff): after a failed run, the next one waits the feed's interval × 2^(`error_count` − 1), capped at this delay (never less than the interval). A successful run resets `error_count` and the normal interval.
@@ -316,7 +370,7 @@ Tells which feed item is being published while a publisher's `publish()` runs, s
 
 Both are `null` outside a publication. Other public members are internal.
 
-- It is set around every call to `Publisher::publish()` made by the pipeline, whatever the publisher: automatic runs, `fetch`, `retry-failed` and `publish-pending`. It is cleared when `publish()` returns or throws.
+- It is set around every call to `Publisher::publish()` made by the pipeline, whatever the publisher: automatic runs (deferred items included), `fetch`, `retry-failed` and `publish-pending`. It is cleared when `publish()` returns or throws.
 - It is `null` in `BeforePublish` and `ItemPublished`, which come before and after: use their own `$feed` and `$feedItem`.
 - It is not set when an extension calls a publisher itself, such as `DiscussionPublisher` (unless that call happens during a publication: it then belongs to it).
 - Nesting: if a publication starts another one, `feed()` and `feedItem()` give the innermost; the outer one is current again once the inner one ends, even after an exception.
@@ -398,8 +452,8 @@ JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins
 - `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status and are hidden (`run.gone` tells how many). 422 if the publisher refuses the run (`ChecksFeed`), if the feed cannot be read or if it is disabled.
 - `POST /{id}/skip-pending`: marks the feed's pending items `skipped`, or only `?itemId=ID` (422 if it is not a pending item of this feed). A skipped item is only published if an admin publishes it on its own.
 - Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `autoPublish`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
-- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist, same rule as `DELETE`: each one counted once, those where the feed only replied left out), `createdAt`, `run` (what the run just did: `published`, `pending`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
-- Relationship `latestItems` (read-only, includable): the last 50 imported items that are not hidden, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
+- Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist, same rule as `DELETE`: each one counted once, those where the feed only replied left out), `createdAt`, `run` (what the run just did: `published`, `pending`, `deferred`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
+- Relationship `latestItems` (read-only, includable): the last 50 imported items that are not hidden, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `publishAfter`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
 ## Admin feed form (`EditFeedPage`, ItemList) (stable)
 
@@ -528,7 +582,6 @@ Needed by premium features. Each one is added here and in the free extension **b
 
 | Hook | For | Idea |
 |---|---|---|
-| `BeforePublish::defer(DateTimeInterface $until)` + a `feeder:publish-pending` run | Rate limits, spreading publications | Item stays `pending` with `publish_after`. |
 | `FeedItemChanged` | Lifecycle: update the discussion when the source changes | Fired when a known `guid_hash` comes back with a new `contentHash`. |
 | `FeedRequesting` (mutable request options) | Authenticated feeds (basic auth, headers), presets | Add headers/credentials; the SSRF checks still apply. |
 | `FeedIngestor` service | WebSub push, OPML import | Public entry point to push parsed items into the pipeline without a fetch. |
