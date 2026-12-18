@@ -19,7 +19,7 @@ walsgit-feeder:
       last_fetched: "Last fetched {time}"
       never_fetched: Never fetched
       fetch_button: Fetch now
-      fetch_done: "Feed fetched: {published, plural, one {# published} other {# published}}, {failed, plural, one {# failed} other {# failed}}."
+      fetch_done: "Feed fetched: {published, plural, one {# published} other {# published}}{deferred, plural, =0 {} one {, # scheduled for later} other {, # scheduled for later}}, {failed, plural, one {# failed} other {# failed}}."
       fetch_done_manual: "Feed fetched: {pending, plural, one {# new item} other {# new items}} to publish, {failed, plural, one {# failed} other {# failed}}."
       pending_items: "{count, plural, one {# pending publication} other {# pending publication}}"
       retry_button: Retry the failed items
@@ -86,6 +86,7 @@ walsgit-feeder:
       status_failed: Failed
       status_pending: Pending
       status_skipped: Skipped
+      scheduled: "Scheduled for {date}"
       back_button: Back to the feeds
 
     publishers:

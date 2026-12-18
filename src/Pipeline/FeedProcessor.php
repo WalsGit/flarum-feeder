@@ -26,6 +26,7 @@ use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Event\BeforePublish;
 use Walsgit\Feeder\Event\FeedItemFetched;
 use Walsgit\Feeder\Event\FeedItemFiltering;
+use Walsgit\Feeder\Event\FeedItemScheduling;
 use Walsgit\Feeder\Event\ItemPublished;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
@@ -39,7 +40,7 @@ use Walsgit\Feeder\Publisher\PublishingContext;
 
 /**
  * Runs one feed through the pipeline described in docs/EXTENSION-API.md:
- * fetch → parse → skip known items → events → store → build payload → publish.
+ * fetch → parse → skip known items → events → store → schedule → build payload → publish.
  *
  * A failing item never stops the others; a failing feed is recorded on the feed row.
  */
@@ -79,6 +80,12 @@ class FeedProcessor
             // A manual feed only stores its items: its publisher is checked when they are published.
             $actor = $this->prepare($feed, $feed->auto_publish);
 
+            // Deferred items whose time has come: their content is not stored, so the feed must be read again (no 304).
+            $due = $feed->auto_publish
+                ? $feed->currentItems()->where('status', FeedItem::STATUS_PENDING)->where('publish_after', '<=', Carbon::now())->get()->keyBy('guid_hash')
+                : null;
+            $force = $force || $due?->isNotEmpty();
+
             $fetched = $this->fetcher->fetch($feed->url, $force ? null : $feed->etag, $force ? null : $feed->last_modified);
 
             if ($fetched->isNotModified()) {
@@ -102,6 +109,20 @@ class FeedProcessor
             $max = (int) $this->settings->get('walsgit-feeder.max_items_per_run', self::DEFAULT_MAX_ITEMS_PER_RUN);
             // The limit spares publishing work: manual feeds only store their items.
             $max = ! $feed->auto_publish ? PHP_INT_MAX : ($max > 0 ? $max : self::DEFAULT_MAX_ITEMS_PER_RUN);
+
+            // Due deferred items go first, and count in the limit: those left over stay due for the next run.
+            foreach ($due?->isNotEmpty() ? $this->oldestFirst($items) : [] as $item) {
+                $feedItem = $due->pull($item->guidHash);
+
+                if ($feedItem !== null && $max > 0) {
+                    $max--;
+
+                    if ($this->passesFilters($feed, $feedItem, $item, $result) && $this->scheduled($feed, $feedItem, $item, $result)) {
+                        $this->publish($feed, $feedItem, $item, $actor, $result);
+                    }
+                }
+            }
+
             $result->remaining = max(0, count($new) - $max);
 
             foreach (array_slice($new, 0, $max) as $item) {
@@ -268,7 +289,39 @@ class FeedProcessor
             return;
         }
 
-        $this->publish($feed, $feedItem, $item, $actor, $result);
+        if ($this->scheduled($feed, $feedItem, $item, $result)) {
+            $this->publish($feed, $feedItem, $item, $actor, $result);
+        }
+    }
+
+    /**
+     * Automatic publishing: extensions may defer the item (FeedItemScheduling). A deferred item stays
+     * pending with its `publish_after` date, and is published by the first run after it.
+     *
+     * @return bool true to publish it now
+     */
+    private function scheduled(Feed $feed, FeedItem $feedItem, FeedItemData $item, FeedRunResult $result): bool
+    {
+        try {
+            $scheduling = new FeedItemScheduling($feed, $feedItem, $item, $result->scheduled);
+            $this->events->dispatch($scheduling);
+            $until = $scheduling->deferredUntil();
+
+            if ($until === null) {
+                $result->scheduled++;
+
+                return true;
+            }
+
+            // In the app's timezone: the database stores dates as written.
+            $feedItem->publish_after = Carbon::instance($until)->setTimezone(Carbon::now()->getTimezone());
+            $feedItem->save();
+            $result->deferred++;
+        } catch (Throwable $e) {
+            $this->fail($feed, $item, $feedItem, $e, $result);
+        }
+
+        return false;
     }
 
     /**
@@ -500,12 +553,15 @@ class FeedProcessor
     }
 
     /**
-     * Saves the run time and plans the next one (soon if items were left over).
+     * Saves the run time and plans the next one (soon if items were left over, or when a deferred item is due).
      */
     private function recordRun(Feed $feed, bool $soon = false): void
     {
+        $next = Carbon::now()->addMinutes($soon ? FeedSchedule::MIN_INTERVAL_MINUTES : $this->schedule->intervalMinutes($feed));
+        $deferred = $feed->auto_publish ? $feed->currentItems()->where('status', FeedItem::STATUS_PENDING)->min('publish_after') : null;
+
         $feed->last_fetched_at = Carbon::now();
-        $feed->next_fetch_at = Carbon::now()->addMinutes($soon ? FeedSchedule::MIN_INTERVAL_MINUTES : $this->schedule->intervalMinutes($feed));
+        $feed->next_fetch_at = $deferred !== null ? $next->min(Carbon::parse($deferred)) : $next;
         $feed->save();
     }
 }

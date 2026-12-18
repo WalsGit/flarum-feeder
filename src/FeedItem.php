@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $error
  * @property Carbon|null $source_published_at
  * @property Carbon|null $gone_at
+ * @property Carbon|null $publish_after
  * @property Carbon|null $created_at
  * @property-read Feed $feed
  * @property-read Discussion|null $discussion
@@ -58,6 +59,7 @@ class FeedItem extends AbstractModel
         'post_id' => 'integer',
         'source_published_at' => 'datetime',
         'gone_at' => 'datetime',
+        'publish_after' => 'datetime',
     ];
 
     /**

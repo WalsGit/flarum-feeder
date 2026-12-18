@@ -378,14 +378,14 @@ export default class FeedsPage extends ExtensionPage {
       .then((payload) => {
         app.store.pushPayload(payload);
         const error = feed.lastError();
-        const { published, failed, pending } = payload.data.attributes.run;
+        const { published, failed, pending, deferred } = payload.data.attributes.run;
 
         app.alerts.show(
           { type: error || failed > 0 ? 'error' : 'success' },
           error
             ? t('fetch_failed', { error })
             : feed.autoPublish()
-            ? t('fetch_done', { published, failed })
+            ? t('fetch_done', { published, deferred, failed })
             : t('fetch_done_manual', { pending, failed })
         );
       })

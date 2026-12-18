@@ -353,7 +353,7 @@ class FeedApiTest extends TestCase
         $this->assertSame(3, FeedItem::query()->where('feed_id', 1)->where('status', 'published')->count(), (string) Feed::query()->find(1)?->last_error.' '.FeedItem::query()->value('error'));
         $attributes = json_decode((string) $response->getBody(), true)['data']['attributes'];
         $this->assertSame(3, $attributes['itemCount']);
-        $this->assertSame(['published' => 3, 'pending' => 0, 'failed' => 0, 'filtered' => 0, 'gone' => 0], $attributes['run']);
+        $this->assertSame(['published' => 3, 'pending' => 0, 'deferred' => 0, 'failed' => 0, 'filtered' => 0, 'gone' => 0], $attributes['run']);
     }
 
     public function test_a_disabled_feed_cannot_be_fetched_or_retried(): void
