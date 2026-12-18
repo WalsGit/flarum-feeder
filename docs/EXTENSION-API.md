@@ -157,6 +157,10 @@ $feed->save();
 
 `for(Feed $feed): ?User` returns the user a feed publishes as: its author, else the default author, else the main admin. `null` when there is none at all. Get the service from the container (constructor injection).
 
+### `Pipeline\FeedSchedule` (stable: `intervalMinutes()` only)
+
+`intervalMinutes(Feed $feed): int` returns the feed's fetch interval in minutes: its `interval_minutes`, else the `walsgit-feeder.default_interval_minutes` setting; a value of 0 or less means 60, and the result is never less than 5 (the scheduler's pace). Get the service from the container (constructor injection).
+
 ### `FeedItem` (draft; `guid_hash` is stable)
 
 Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `publish_after` (set when an extension deferred it, see `FeedItemScheduling`; kept after the publication), `created_at`.
@@ -194,7 +198,7 @@ For a manual feed it fires twice for a published item: when the item is fetched,
 
 The item row is stored right after this event, so an item that fails later is never fetched again either (status `failed`, with its error).
 
-### `FeedItemScheduling` (draft, deferrable)
+### `FeedItemScheduling` (stable, deferrable)
 
 Decide when an item of an **automatic** feed is published: now, or later. For rate limits, quiet hours, embargoes...
 
@@ -212,9 +216,18 @@ When:
 - for each new item of an automatic feed, once stored (after `FeedItemFiltering`);
 - again for a deferred item when its date has come, so it can be deferred again. Recognize it with `$feedItem->publish_after !== null`, and do not defer it forever.
 
-It is **not** fired for manual publishing: a manual feed's runs only store items, and `publish-pending` publishes at once, deferred items included (the admin's choice wins). An admin can also skip a deferred item (`skip-pending`).
+It is **not** fired for manual publishing: a manual feed's runs only store items. An admin can publish a deferred item at once (`publish-pending`, the admin's choice wins) or skip it (`skip-pending`).
 
-Deferred items that are due are taken first in a run and count in `max_items_per_run`: those left over stay due, and the feed runs again 5 minutes later. A listener that throws marks the item as `failed`. If the feed is switched to manual publishing, its deferred items become ordinary pending items.
+Guarantees:
+
+- Fired only during a run of an automatic feed (scheduler, `feeder:fetch`, queued job, admin `fetch` / `retry-failed`). Never for a manual feed, and never by `publish-pending`, which publishes at once, deferred items included.
+- When deferred items are due (`publish_after` passed), the run reads the feed again without `ETag` / `Last-Modified`, so it is never a 304.
+- Due items are offered before the new items of the run and share its item limit (`max_items_per_run`). Due items left over stay due, and the feed runs again at the next scheduler tick.
+- `runCount` starts at 0 for each run and counts every item let through so far, due items included.
+- After a successful run, `next_fetch_at` is the end of the feed's interval or the earliest `publish_after` of its pending items that are not hidden, whichever comes first. A deferred item is therefore published within 5 minutes of its date. A failed run applies the backoff instead, and a disabled feed never runs.
+- A deferred item that left the feed is hidden (`gone_at`) and not published until it comes back.
+
+A listener that throws marks the item as `failed`. If the feed is switched to manual publishing, its deferred items become ordinary pending items.
 
 Example: at most one item every 30 minutes for the feeds whose `acme.spacing` setting is on. The next free slot is kept in the feed's settings (see `Feed` for saving a feed during a run):
 
@@ -243,7 +256,7 @@ class SpreadPublications
 }
 ```
 
-At most N items per run of a feed: `if ($event->runCount >= N) $event->defer(Carbon::now()->addMinutes($interval));`, where `$interval` is the feed's own interval. Due items are offered first at the next run, so they take the N places before the new ones.
+At most N items per run of a feed: `if ($event->runCount >= N) $event->defer(Carbon::now()->addMinutes($this->schedule->intervalMinutes($event->feed)));`, with `Pipeline\FeedSchedule` injected as `$schedule`. Due items are offered first at the next run, so they take the N places before the new ones.
 
 ### `BeforePublish` (stable, mutable)
 
@@ -282,7 +295,7 @@ It is not part of a feed run. In a listener:
 - Flarum setting `walsgit-feeder.excerpt_length` (stable; default `500`): excerpt length in characters (`0` or less = the default), passed to `ContentConverter::excerpt()` when the feed's `full_content` is off.
 - Flarum setting `walsgit-feeder.max_items_per_run` (default `20`): items published per feed run, due deferred items first, then new ones; the rest wait for the next run (planned 5 minutes later). Manual feeds are not limited (they only store items).
 - Flarum setting `walsgit-feeder.first_run_max_items` (default `50`): entries kept at a feed's first run, newest first; older ones are stored as `skipped`.
-- Flarum setting `walsgit-feeder.default_interval_minutes` (default `60`, minimum `5`): fetch interval of feeds whose `interval_minutes` is `null`.
+- Flarum setting `walsgit-feeder.default_interval_minutes` (stable; default `60`): fetch interval in minutes of feeds whose `interval_minutes` is `null` (`0` or less = the default, never less than `5`). `Pipeline\FeedSchedule::intervalMinutes(Feed)` resolves a feed's interval.
 - Flarum setting `walsgit-feeder.backoff_max_hours` (default `24`, `0` = no backoff): after a failed run, the next one waits the feed's interval × 2^(`error_count` − 1), capped at this delay (never less than the interval). A successful run resets `error_count` and the normal interval.
 - Flarum setting `walsgit-feeder.disable_after_errors` (default `0` = never): a feed whose `error_count` reaches this value gets `is_enabled = false`. Only failed runs count (fetch, parse, unknown publisher, no author at all, run refused by the publisher), not failed items.
 - Flarum setting `walsgit-feeder.default_user_id` (default empty = the main admin, the oldest member of the Admin group): publishes for feeds without an author, or whose author was deleted. `Pipeline\FeedAuthor::for(Feed)` resolves the author of a feed.
@@ -585,4 +598,3 @@ Needed by premium features. Each one is added here and in the free extension **b
 | `FeedItemChanged` | Lifecycle: update the discussion when the source changes | Fired when a known `guid_hash` comes back with a new `contentHash`. |
 | `FeedRequesting` (mutable request options) | Authenticated feeds (basic auth, headers), presets | Add headers/credentials; the SSRF checks still apply. |
 | `FeedIngestor` service | WebSub push, OPML import | Public entry point to push parsed items into the pipeline without a fetch. |
-| Per-feed `interval_minutes` resolver | Per-feed frequency | Already a column; expose a hook only if needed. |
