@@ -9,6 +9,8 @@ export default class FeedItem extends Model {
     status(): "pending" | "published" | "filtered" | "failed";
     error(): string | null;
     sourcePublishedAt(): Date | null | undefined;
+    /** Set when an extension deferred the item's publication. */
+    publishAfter(): Date | null | undefined;
     createdAt(): Date | null | undefined;
     discussion(): false | Discussion;
 }
