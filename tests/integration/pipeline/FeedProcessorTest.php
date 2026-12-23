@@ -29,8 +29,10 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Event\BeforePublish;
 use Walsgit\Feeder\Event\FeedItemChanged;
+use Walsgit\Feeder\Event\FeedItemFetched;
 use Walsgit\Feeder\Event\FeedItemFiltering;
 use Walsgit\Feeder\Event\FeedItemScheduling;
+use Walsgit\Feeder\Event\ItemPublished;
 use Walsgit\Feeder\Extend\Feeder;
 use Walsgit\Feeder\Feed;
 use Walsgit\Feeder\FeedItem;
@@ -950,6 +952,7 @@ class FeedProcessorTest extends TestCase
 
         $this->assertCount(1, $seen);
         $this->assertSame('urn:example:1', $seen[0]->item->guid);
+        $this->assertSame('Corrected summary', $seen[0]->item->summaryHtml, 'The current content.');
         $this->assertSame($seen[0]->item->contentHash, $seen[0]->feedItem->refresh()->content_hash);
         $this->assertNotNull($seen[0]->feedItem->discussion_id);
         $this->assertNotNull($seen[0]->feedItem->post_id);
@@ -1037,17 +1040,126 @@ class FeedProcessorTest extends TestCase
         $this->assertSame(1, $calls);
     }
 
-    public function test_a_change_refused_by_a_filter_is_not_reported(): void
+    public function test_a_failing_listener_stops_neither_the_other_items_nor_the_run(): void
+    {
+        $seen = [];
+        $this->extend((new Extend\Event())->listen(FeedItemChanged::class, function (FeedItemChanged $event) {
+            if ($event->item->guid === 'urn:example:1') {
+                throw new \RuntimeException('cannot update');
+            }
+        }));
+        $this->recordChanges($seen);
+        $feed = $this->feed();
+        $changed = str_replace('Relative link', 'Corrected title', (string) $this->rssChanged()->getBody());
+        $processor = $this->processor([$this->rss(), new Response(200, [], $changed)]);
+        $processor->process($feed);
+
+        $result = $processor->process($feed, true);
+
+        $this->assertSame(1, $result->failed);
+        $this->assertNull($result->error);
+        $this->assertSame(['urn:example:2'], array_map(fn (FeedItemChanged $event) => $event->item->guid, $seen));
+    }
+
+    public function test_a_failing_filter_leaves_a_changed_item_published_and_unreported(): void
     {
         $seen = [];
         $this->recordChanges($seen);
         $this->extend((new Extend\Event())->listen(FeedItemFiltering::class, function (FeedItemFiltering $event) {
+            if ($event->item->summaryHtml === 'Corrected summary') {
+                throw new \RuntimeException('cannot filter');
+            }
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged(), $this->rssChanged()]);
+        $processor->process($feed);
+
+        $this->assertSame(1, $processor->process($feed, true)->failed);
+        $this->assertSame(0, $processor->process($feed, true)->failed, 'Not offered again.');
+        $this->assertSame([], $seen);
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PUBLISHED)->count());
+    }
+
+    public function test_a_change_fires_no_publication_event_even_when_its_payload_is_built(): void
+    {
+        $events = [];
+
+        foreach ([FeedItemFetched::class, FeedItemScheduling::class, ItemPublished::class] as $class) {
+            $this->extend((new Extend\Event())->listen($class, function (object $event) use (&$events) {
+                $events[] = $event::class;
+            }));
+        }
+
+        $this->extend((new Extend\Event())->listen(FeedItemChanged::class, function (FeedItemChanged $event) use (&$events) {
+            $event->payload();
+            $events[] = $this->publishing()->feedItem();
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged()]);
+        $processor->process($feed);
+        $this->assertCount(9, $events);
+        $events = [];
+        $posts = CommentPost::query()->count();
+
+        $processor->process($feed, true);
+
+        $this->assertSame([null], $events, 'Only FeedItemChanged, outside a publication.');
+        $this->assertSame($posts, CommentPost::query()->count());
+    }
+
+    public function test_an_item_that_comes_back_changed_is_reported_even_if_its_discussion_was_deleted(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssWithout('urn:example:1'), $this->rssChanged()]);
+        $processor->process($feed);
+        FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail()->discussion?->delete();
+
+        $processor->process($feed, true);
+        $this->assertSame([], $seen);
+
+        $processor->process($feed, true);
+        $this->assertCount(1, $seen);
+        $this->assertNull($seen[0]->feedItem->discussion);
+        $this->assertNull($seen[0]->feedItem->post);
+
+        // Flarum leaves foreign keys off on SQLite: the IDs stay there.
+        if ($this->database()->getDriverName() !== 'sqlite') {
+            $this->assertNull($seen[0]->feedItem->discussion_id);
+            $this->assertNull($seen[0]->feedItem->post_id);
+        }
+    }
+
+    public function test_manual_publishing_leaves_the_changes_to_the_next_run(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $feed = $this->feed(['auto_publish' => false]);
+        $processor = $this->processor([$this->rss(), $this->rss(), $this->rssChanged(), $this->rssChanged()]);
+        $processor->process($feed);
+        $processor->publishPending($feed, (int) FeedItem::query()->where('guid', 'urn:example:1')->value('id'));
+
+        $this->assertSame(2, $processor->publishPending($feed)->published);
+        $this->assertSame([], $seen);
+
+        $processor->process($feed, true);
+        $this->assertCount(1, $seen);
+    }
+
+    public function test_a_change_refused_by_a_filter_is_not_reported(): void
+    {
+        $seen = [];
+        $refused = 0;
+        $this->recordChanges($seen);
+        $this->extend((new Extend\Event())->listen(FeedItemFiltering::class, function (FeedItemFiltering $event) use (&$refused) {
             if (str_contains((string) $event->item->summaryHtml, 'Spam')) {
+                $refused++;
                 $event->cancel('Spam.');
             }
         }));
         $feed = $this->feed();
-        $processor = $this->processor([$this->rss(), $this->rssChanged('Spam'), $this->rssChanged()]);
+        $processor = $this->processor([$this->rss(), $this->rssChanged('Spam'), $this->rssChanged('Spam'), $this->rssChanged()]);
         $processor->process($feed);
 
         $result = $processor->process($feed, true);
@@ -1056,6 +1168,9 @@ class FeedProcessorTest extends TestCase
         $feedItem = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
         $this->assertSame(FeedItem::STATUS_PUBLISHED, $feedItem->status);
         $this->assertNull($feedItem->error);
+
+        $processor->process($feed, true);
+        $this->assertSame(1, $refused, 'The refused content is not offered again.');
 
         $processor->process($feed, true);
         $this->assertCount(1, $seen, 'The next accepted change is reported.');
