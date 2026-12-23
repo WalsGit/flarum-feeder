@@ -34,7 +34,7 @@ ChecksFeed::check()            (automatic feeds, if the publisher implements it)
   → Publisher::publish()        (inside PublishingContext)
   → store result (status published, or failed)
   → ItemPublished
-  → once all the items are done: FeedItemChanged for each published item whose content changed
+  → once all the items are done: for each published item whose content changed: FeedItemFiltering, then FeedItemChanged unless cancelled
 ```
 
 Only the first 500 entries of the document are read, at every run (feeds list the newest first): the others never reach the pipeline. A document that still holds more than 30,000 XML elements is refused (run error).
@@ -198,6 +198,8 @@ Several listeners may run; the first `cancel()` wins and later listeners still s
 
 For a manual feed it fires twice for a published item: when the item is fetched, then again when an admin publishes it (with the content read at that moment). Listeners must give the same answer for the same content.
 
+It also fires when the source changes an item already **published**, before `FeedItemChanged`, with the new content. `cancel()` then only prevents `FeedItemChanged`: the item stays `published`, the reason is not stored and nothing changes on the forum. A listener that lets every stored item through (to respect an admin's choice, for example) must still check the published ones, or it lets refused content reach the forum through an update.
+
 The item row is stored right after this event, so an item that fails later is never fetched again either (status `failed`, with its error).
 
 ### `FeedItemScheduling` (stable, deferrable)
@@ -301,7 +303,8 @@ Guarantees:
 
 - One change is reported once: the new hash is stored **before** the event, even when no extension listens. Changes seen before an extension was enabled are not replayed.
 - A listener that throws stops the next listeners for this item, never the other items. The item stays `published`, the error goes to the error log (when `error_log` is on) and is counted as a failure of the run, and the event is **not** fired again until the source changes again.
-- `FeedItemFetched`, `FeedItemFiltering`, `FeedItemScheduling` and `ItemPublished` are not fired, and `PublishingContext` is empty.
+- The new content went through `FeedItemFiltering` first. When a filter refuses it, `FeedItemChanged` is not fired, and the refused content is not offered again until the source changes again.
+- `FeedItemFetched`, `FeedItemScheduling` and `ItemPublished` are not fired, and `PublishingContext` is empty.
 
 In a listener:
 

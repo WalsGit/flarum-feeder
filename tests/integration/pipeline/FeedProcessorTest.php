@@ -1037,6 +1037,30 @@ class FeedProcessorTest extends TestCase
         $this->assertSame(1, $calls);
     }
 
+    public function test_a_change_refused_by_a_filter_is_not_reported(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $this->extend((new Extend\Event())->listen(FeedItemFiltering::class, function (FeedItemFiltering $event) {
+            if (str_contains((string) $event->item->summaryHtml, 'Spam')) {
+                $event->cancel('Spam.');
+            }
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged('Spam'), $this->rssChanged()]);
+        $processor->process($feed);
+
+        $result = $processor->process($feed, true);
+        $this->assertSame([], $seen);
+        $this->assertSame(0, $result->filtered + $result->failed);
+        $feedItem = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_PUBLISHED, $feedItem->status);
+        $this->assertNull($feedItem->error);
+
+        $processor->process($feed, true);
+        $this->assertCount(1, $seen, 'The next accepted change is reported.');
+    }
+
     public function test_only_published_items_are_reported_with_the_content_they_were_published_with(): void
     {
         $seen = [];

@@ -298,7 +298,8 @@ class FeedProcessor
     }
 
     /**
-     * Fires FeedItemChanged for the published items whose content is not the one last seen.
+     * Fires FeedItemChanged for the published items whose content is not the one last seen, unless
+     * the filters refuse the new content (the item stays published, with what was published).
      *
      * @param list<FeedItemData> $items as listed by the feed
      */
@@ -332,6 +333,13 @@ class FeedProcessor
 
                 $feedItem->content_hash = $item->contentHash;
                 $feedItem->syncOriginalAttribute('content_hash');
+
+                $filtering = new FeedItemFiltering($feed, $item);
+                $this->events->dispatch($filtering);
+
+                if ($filtering->isCancelled()) {
+                    continue;
+                }
 
                 $this->events->dispatch(new FeedItemChanged($feed, $feedItem, $item, function () use ($feed, $feedItem, $item, $actor) {
                     $payload = $this->payload($feed, $item, $actor, $feed->use_item_date);
