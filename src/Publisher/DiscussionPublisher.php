@@ -34,6 +34,7 @@ class DiscussionPublisher implements Publisher
         private readonly JsonApi $api,
         private readonly ExtensionManager $extensions,
         private readonly ContentConverter $converter,
+        private readonly DiscussionTracker $tracker,
     ) {
     }
 
@@ -52,6 +53,9 @@ class DiscussionPublisher implements Publisher
             ];
         }
 
+        $error = null;
+        $this->tracker->start();
+
         try {
             /** @var Discussion $discussion */
             $discussion = $this->api->forResource(DiscussionResource::class)
@@ -67,14 +71,26 @@ class DiscussionPublisher implements Publisher
                     ],
                 ], [], ['actor' => $payload->actor]);
         } catch (Throwable $e) {
-            throw new PublishException(ErrorMessage::from($e), 0, $e);
+            $error = $e;
+        }
+
+        $id = $this->tracker->stop();
+
+        if ($error !== null) {
+            // Already saved: failing the item would publish it twice when it is retried.
+            $discussion = ($id !== null ? Discussion::query()->find($id) : null)
+                ?? throw new PublishException(ErrorMessage::from($error), 0, $error);
         }
 
         if ($payload->date !== null) {
-            $this->backdate($discussion, $payload->date);
+            try {
+                $this->backdate($discussion, $payload->date);
+            } catch (Throwable $e) {
+                $error ??= $e;
+            }
         }
 
-        return new PublishResult($discussion->id, $discussion->first_post_id);
+        return new PublishResult($discussion->id, $discussion->first_post_id, $error);
     }
 
     /**

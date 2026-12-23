@@ -15,6 +15,7 @@ use Flarum\Foundation\AbstractServiceProvider;
 use Illuminate\Contracts\Container\Container;
 use Walsgit\Feeder\Log\FeedLogger;
 use Walsgit\Feeder\Publisher\DiscussionPublisher;
+use Walsgit\Feeder\Publisher\DiscussionTracker;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
 use Walsgit\Feeder\Publisher\PublishingContext;
 
@@ -26,6 +27,7 @@ class FeederServiceProvider extends AbstractServiceProvider
         $this->container->singleton('walsgit-feeder.settings_validators', fn () => []);
         $this->container->singleton(FeedLogger::class);
         $this->container->singleton(PublishingContext::class);
+        $this->container->singleton(DiscussionTracker::class);
 
         $this->container->singleton(PublisherRegistry::class, function (Container $container) {
             return new PublisherRegistry($container, array_values(array_unique($container->make('walsgit-feeder.publishers'))));

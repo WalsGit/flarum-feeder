@@ -29,7 +29,7 @@ interface Publisher
     public static function key(): string;
 
     /**
-     * @throws PublishException to mark the item as failed with a message
+     * @throws PublishException to mark the item as failed with a message (nothing was published)
      */
     public function publish(Feed $feed, FeedItem $feedItem, PublishPayload $payload): PublishResult;
 }

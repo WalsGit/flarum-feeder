@@ -11,11 +11,15 @@
 
 namespace Walsgit\Feeder\Publisher;
 
+use Throwable;
+
 final class PublishResult
 {
     public function __construct(
         public readonly ?int $discussionId = null,
         public readonly ?int $postId = null,
+        /** What went wrong once the content was created: the item is published, the error only reported. */
+        public readonly ?Throwable $error = null,
     ) {
     }
 }
