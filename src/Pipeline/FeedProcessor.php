@@ -480,6 +480,10 @@ class FeedProcessor
             $feedItem->save();
             $result->published++;
 
+            if ($published->error !== null) {
+                $this->fail($feed, $item, $feedItem, $published->error, $result); // counted and logged: the item stays published
+            }
+
             $this->events->dispatch(new ItemPublished($feed, $feedItem, $published));
         } catch (Throwable $e) {
             $this->fail($feed, $item, $feedItem, $e, $result);

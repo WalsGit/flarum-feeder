@@ -393,7 +393,7 @@ interface Publisher
     /** Unique key stored in walsgit_feeder_feeds.publisher, e.g. "discussion". */
     public static function key(): string;
 
-    /** Throw a PublishException to mark the item as failed with a message. */
+    /** Throw a PublishException to mark the item as failed with a message (nothing was published). */
     public function publish(Feed $feed, FeedItem $feedItem, PublishPayload $payload): PublishResult;
 }
 ```
@@ -407,11 +407,13 @@ Publishers must create content through Flarum's internal API (`Flarum\Api\JsonAp
 - `discussionId`: the discussion the item was published in.
 - `postId`: the post the publisher created for this item. That is the first post for a new discussion, and the **reply** for an existing one, never that discussion's own first post.
 
-They tell which discussions the feed created: those whose first post is `postId` are counted in `discussionCount` and deleted with the feed when the admin asks for it. Without `postId`, the discussion is neither counted nor deleted.
+A third, optional argument reports an error that happened **after** the content was created, a notification email that could not be sent for example: `new PublishResult($discussion->id, $post->id, error: $exception)` (`?Throwable`, `null` by default). The item is `published` and `ItemPublished` is fired; the error goes to the error log (when `error_log` is on) and is counted as a failure of the run. Do not throw in that case: the item would be `failed`, and retrying it would publish it twice.
+
+The two ids tell which discussions the feed created: those whose first post is `postId` are counted in `discussionCount` and deleted with the feed when the admin asks for it. Without `postId`, the discussion is neither counted nor deleted.
 
 ### `Publisher\PublishException` (stable)
 
-Throw it from `publish()` to mark the item as failed. Any exception works; this one is meant for readable messages: `new PublishException('The target discussion is locked.')`.
+Throw it from `publish()` to mark the item as failed, only when nothing was published (otherwise, see `PublishResult`'s `error`). Any exception works; this one is meant for readable messages: `new PublishException('The target discussion is locked.')`.
 
 ### `Publisher\ChecksFeed` interface (stable, optional)
 
@@ -447,7 +449,7 @@ Once the target can be used again, the feed resumes at its next planned run, or 
 
 Default publisher (key `discussion`): creates one discussion per item with the payload's title, content and tags.
 
-Another extension may get it from the container and call it to create a discussion of its own. `publish()` only uses the payload: it neither reads nor changes the feed and the item, so an unsaved item will do. It throws a `PublishException` with a readable message when Flarum refuses the discussion.
+Another extension may get it from the container and call it to create a discussion of its own. `publish()` only uses the payload: it neither reads nor changes the feed and the item, so an unsaved item will do. It throws a `PublishException` with a readable message when Flarum refuses the discussion. When something fails once the discussion is saved (another extension's listener, for example), it returns the result with its `error` instead.
 
 ```php
 $result = $this->discussionPublisher->publish($feed, new FeedItem(), $payload);

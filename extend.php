@@ -14,6 +14,7 @@ namespace Walsgit\Feeder;
 use Flarum\Api\Context;
 use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Schema;
+use Flarum\Discussion\Event\Saving as DiscussionSaving;
 use Flarum\Extend;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\Carbon;
@@ -24,6 +25,7 @@ use Walsgit\Feeder\Console\FetchFeedsCommand;
 use Walsgit\Feeder\Pipeline\FeedAuthor;
 use Walsgit\Feeder\Pipeline\FeedProcessor;
 use Walsgit\Feeder\Pipeline\FeedSchedule;
+use Walsgit\Feeder\Publisher\DiscussionTracker;
 use Walsgit\Feeder\Publisher\PublisherRegistry;
 use Walsgit\Feeder\Providers\FeederServiceProvider;
 
@@ -58,6 +60,9 @@ return [
 
     (new Extend\ServiceProvider())
         ->register(FeederServiceProvider::class),
+
+    (new Extend\Event())
+        ->listen(DiscussionSaving::class, DiscussionTracker::class),
 
     // Flarum models ignore $attributes: in-memory defaults are registered here.
     (new Extend\Model(Feed::class))

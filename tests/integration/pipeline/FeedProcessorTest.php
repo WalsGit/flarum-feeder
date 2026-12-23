@@ -13,9 +13,11 @@ namespace Walsgit\Feeder\Tests\integration\pipeline;
 
 use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
+use Flarum\Discussion\Event\Started;
 use Flarum\Extend;
 use Flarum\Foundation\Paths;
 use Flarum\Post\CommentPost;
+use Flarum\Post\Event\Posted;
 use Flarum\Post\Event\Saving as PostSaving;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
@@ -359,6 +361,68 @@ class FeedProcessorTest extends TestCase
         $this->assertSame(3, $result->failed);
         $this->assertNull($this->publishing()->feed());
         $this->assertNull($this->publishing()->feedItem());
+    }
+
+    public function test_an_error_after_the_discussion_is_created_leaves_the_item_published(): void
+    {
+        // As when a notification email cannot be sent: Flarum has already saved the discussion.
+        $announced = [];
+        $this->extend(
+            (new Extend\Event())
+                ->listen(Started::class, function () {
+                    throw new \RuntimeException('mail down');
+                })
+                ->listen(ItemPublished::class, function (ItemPublished $event) use (&$announced) {
+                    $announced[] = [$event->result->discussionId, $event->result->error?->getMessage()];
+                })
+        );
+        $feed = $this->feed(['use_item_date' => true]);
+        $processor = $this->processor([$this->rss(), $this->rss()]);
+
+        $result = $processor->process($feed);
+
+        $this->assertNull($result->error);
+        $this->assertSame(3, $result->published);
+        $this->assertSame(3, $result->failed, 'The errors are still counted.');
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PUBLISHED)->count());
+
+        $item = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $discussion = $item->discussion;
+        $this->assertInstanceOf(Discussion::class, $discussion);
+        $this->assertSame('First & bold post', $discussion->title);
+        $this->assertSame($discussion->first_post_id, $item->post_id);
+        $this->assertSame(1, $discussion->tags()->count());
+        $this->assertEquals($item->source_published_at, $discussion->created_at, 'The item date is applied.');
+        $this->assertCount(3, $announced);
+        $this->assertContains([$discussion->id, 'mail down'], $announced);
+
+        $processor->process($feed, true, $feed->items()->where('status', FeedItem::STATUS_FAILED));
+        $this->assertSame(3, Discussion::query()->count(), 'Retrying creates no duplicate.');
+    }
+
+    public function test_an_error_while_the_discussion_is_saved_fails_the_item_and_leaves_nothing(): void
+    {
+        // The first post's events are fired inside the transaction that saves the discussion.
+        $fail = true;
+        $this->extend((new Extend\Event())->listen(Posted::class, function () use (&$fail) {
+            if ($fail) {
+                throw new \RuntimeException('refused');
+            }
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rss()]);
+
+        $result = $processor->process($feed);
+
+        $this->assertSame(0, $result->published);
+        $this->assertSame(3, $result->failed);
+        $this->assertSame(0, Discussion::query()->count());
+        $this->assertSame(['refused'], FeedItem::query()->where('status', FeedItem::STATUS_FAILED)->distinct()->pluck('error')->all());
+
+        $fail = false;
+        $processor->process($feed, true, $feed->items()->where('status', FeedItem::STATUS_FAILED));
+        $this->assertSame(3, Discussion::query()->count());
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PUBLISHED)->count());
     }
 
     public function test_a_policy_can_require_approval_for_one_feed(): void
