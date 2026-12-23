@@ -5,6 +5,7 @@ import mq from 'mithril-query';
 import { extend } from 'flarum/common/extend';
 import Extend from 'flarum/common/extenders';
 import FeedsPage from '../../../src/admin/components/FeedsPage';
+import '../../../src/admin/index';
 
 beforeAll(() => bootstrapAdmin());
 
@@ -89,5 +90,29 @@ describe('FeedsPage settings', () => {
 
     feeds.settings['acme-templates.enabled']('1');
     expect(feeds.dirty()['acme-templates.enabled']).toBe('1');
+  });
+});
+
+describe('FeedsPage permissions', () => {
+  it("shows Flarum's permissions block only when a permission is registered", () => {
+    jest.spyOn(FeedsPage.prototype, 'content').mockReturnValue(null as any);
+    const has = jest.spyOn(app.registry, 'extensionHasPermissions').mockReturnValue(false);
+    expect(page().sections({} as any).has('permissions')).toBe(false);
+
+    has.mockReturnValue(true);
+    expect(page().sections({} as any).has('permissions')).toBe(true);
+  });
+});
+
+describe('Admin search', () => {
+  it('opens the settings tab for a setting of Feeder', () => {
+    app.data.extensions = { 'walsgit-feeder': { id: 'walsgit-feeder', icon: { name: 'fas fa-rss' }, extra: { 'flarum-extension': { title: 'Feeder' } } } } as any;
+    app.initializers.get('walsgit-feeder')(app);
+
+    expect(app.generalIndex.getGroup('walsgit-feeder')).toEqual({
+      label: 'Feeder',
+      icon: { name: 'fas fa-rss' },
+      link: '/extension/walsgit-feeder?tab=settings',
+    });
   });
 });

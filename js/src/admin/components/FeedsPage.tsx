@@ -96,6 +96,17 @@ export default class FeedsPage extends ExtensionPage {
     return tab && tab !== 'edit' && tab !== 'items' && tabs.has(tab) ? tab : 'feeds';
   }
 
+  /**
+   * Without Flarum's "Permissions" block when no permission is registered for Feeder: it would be empty.
+   */
+  sections(vnode: Mithril.VnodeDOM<any, this>) {
+    const items = super.sections(vnode);
+
+    if (!app.registry.extensionHasPermissions(this.extension.id)) items.remove('permissions');
+
+    return items;
+  }
+
   content() {
     const tabs = this.tabs();
     const active = this.activeTab(tabs);
