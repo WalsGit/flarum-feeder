@@ -16,7 +16,8 @@ import DeleteFeedModal from './DeleteFeedModal';
 import EditFeedPage from './EditFeedPage';
 import FeedItemsPage from './FeedItemsPage';
 
-const schedulerDocsLink = <a href="https://docs.flarum.org/scheduler/#ok-lets-get-this-setup" target="_blank" rel="noopener noreferrer" />;
+// A new vnode per render: Mithril warns when an attrs object is reused.
+const schedulerDocsLink = () => <a href="https://docs.flarum.org/scheduler/#ok-lets-get-this-setup" target="_blank" rel="noopener noreferrer" />;
 
 const t = (key: string, params = {}) => app.translator.trans(`walsgit-feeder.admin.feeds.${key}`, params);
 
@@ -194,10 +195,10 @@ export default class FeedsPage extends ExtensionPage {
         <Button className="Button Button--primary wfd-add" icon="fas fa-plus" onclick={() => this.go('edit')}>
           {t('add_button')}
         </Button>
-        <p className="helpText">{t('cron_help', { a: schedulerDocsLink })}</p>
+        <p className="helpText">{t('cron_help', { a: schedulerDocsLink() })}</p>
         {!app.forum.attribute<boolean>('walsgitFeederSchedulerActive') && (
           <Alert type="warning" dismissible={false}>
-            {t('scheduler_inactive', { a: schedulerDocsLink })}
+            {t('scheduler_inactive', { a: schedulerDocsLink() })}
           </Alert>
         )}
         {this.feedList()}
