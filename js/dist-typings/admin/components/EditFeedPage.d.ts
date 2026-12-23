@@ -41,6 +41,12 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
      * a successful save: call this on every render, do not keep the reference.
      */
     settings(namespace: string): Record<string, unknown>;
+    /**
+     * The member who will publish with the form's current values: the chosen author, else the
+     * default author, else the main admin. Null until this member and their groups are loaded.
+     */
+    effectiveAuthor(): User | null;
+    protected defaultAuthor(): User | null;
     tagsEnabled(): boolean;
     fields(): ItemList<Mithril.Children>;
     /**
