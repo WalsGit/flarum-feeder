@@ -61,7 +61,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     this.feedTitle = Stream(this.feed.title() || '');
     // null = the default author (settings).
     this.author = Stream<User | null>(this.feed.exists ? this.feed.user() || null : null);
-    loadUsers([defaultAuthorId()]);
+    loadUsers([this.author()?.id(), defaultAuthorId()]);
     this.tagIds = Stream(JSON.stringify((this.feed.tagIds() || []).map(String)));
     this.publisher = Stream(this.feed.publisher() || 'discussion');
     this.intervalMinutes = Stream(this.feed.intervalMinutes() ? String(this.feed.intervalMinutes()) : '');
@@ -100,6 +100,20 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
     return this.settingsState[namespace];
   }
 
+  /**
+   * The member who will publish with the form's current values: the chosen author, else the
+   * default author, else the main admin. Null until this member and their groups are loaded.
+   */
+  effectiveAuthor(): User | null {
+    const user = this.author() || this.defaultAuthor();
+
+    return user?.groups() ? user : null;
+  }
+
+  protected defaultAuthor(): User | null {
+    return app.store.getById<User>('users', defaultAuthorId() || '') || null;
+  }
+
   tagsEnabled(): boolean {
     return isExtensionEnabled('flarum-tags');
   }
@@ -131,12 +145,7 @@ export default class EditFeedPage<CustomAttrs extends IEditFeedPageAttrs = IEdit
       <div className="Form-group">
         <label>{t('author_label')}</label>
         <div className="helpText">{t('author_help')}</div>
-        <AuthorPicker
-          user={this.author()}
-          onchange={this.author}
-          fallback={app.store.getById<User>('users', defaultAuthorId() || '') || null}
-          clearLabel={t('author_use_default')}
-        />
+        <AuthorPicker user={this.author()} onchange={this.author} fallback={this.defaultAuthor()} clearLabel={t('author_use_default')} />
       </div>,
       80
     );

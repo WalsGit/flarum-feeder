@@ -1,7 +1,9 @@
 import { jest } from '@jest/globals';
 import bootstrapAdmin from '@flarum/jest-config/src/bootstrap/admin';
 import app from 'flarum/admin/app';
+import mq from 'mithril-query';
 import { extend } from 'flarum/common/extend';
+import Extend from 'flarum/common/extenders';
 import FeedsPage from '../../../src/admin/components/FeedsPage';
 
 beforeAll(() => bootstrapAdmin());
@@ -64,5 +66,28 @@ describe('FeedsPage tabs', () => {
     page().go('templates', { template: '3' });
 
     expect(set).toHaveBeenCalledWith('extension?template=3&id=walsgit-feeder&tab=templates');
+  });
+});
+
+describe('FeedsPage settings', () => {
+  it('shows and tracks a setting registered by another extension', () => {
+    jest.spyOn(app, 'beforeMount').mockImplementation((callback) => callback());
+
+    // Another extension may boot before this one.
+    new Extend.Admin('walsgit-feeder')
+      .setting(() => ({ setting: 'acme-templates.enabled', type: 'text', label: 'Acme' }), -10)
+      .extend(app, { name: 'acme-templates', exports: {} } as any);
+    new Extend.Admin()
+      .setting(() => ({ setting: 'walsgit-feeder.excerpt_length', type: 'number', label: 'Excerpt' }))
+      .extend(app, { name: 'walsgit-feeder', exports: {} } as any);
+
+    app.data.settings = {} as any;
+    const feeds = Object.assign(page(), { settings: {}, settingLabels: {}, refreshAfterSaving: [] }) as any;
+    mq({ view: () => feeds.settingsContent() });
+
+    expect(Object.keys(feeds.settings)).toEqual(['walsgit-feeder.excerpt_length', 'acme-templates.enabled']);
+
+    feeds.settings['acme-templates.enabled']('1');
+    expect(feeds.dirty()['acme-templates.enabled']).toBe('1');
   });
 });
