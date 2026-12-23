@@ -47,7 +47,7 @@ An automatic feed may defer an item (`FeedItemScheduling`, see below): it stays 
 
 Item content is not stored, so an unpublished item that left the feed cannot be published. Each time the feed is read (a run, or `publish-pending`), its `pending`, `skipped` and `failed` items no longer in it get a `gone_at` date: the admin API leaves them out of its counts, lists and actions. Their row and status are kept; `gone_at` goes back to `null` if they come back, so they are never imported as new items. Nothing is hidden when the feed could not be read, did not change (304) or holds no item. `published` and `filtered` items are never hidden.
 
-Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored); it never stops the other items or feeds. Any other unexpected error ends the run and is recorded on the feed. Keep listeners fast and side-effect free until `ItemPublished`.
+Listeners run synchronously inside the feed run. A listener that throws marks the **item** as failed (error stored), unless it is already published: it then stays `published`. It never stops the other items or feeds. Any other unexpected error ends the run and is recorded on the feed. Keep listeners fast and side-effect free until `ItemPublished`.
 
 ## Data objects
 
@@ -162,12 +162,17 @@ $feed->save();
 
 `intervalMinutes(Feed $feed): int` returns the feed's fetch interval in minutes: its `interval_minutes`, else the `walsgit-feeder.default_interval_minutes` setting; a value of 0 or less means 60, and the result is never less than 5 (the scheduler's pace). Get the service from the container (constructor injection).
 
-### `FeedItem` (draft; `guid_hash`, `discussion_id`, `post_id` and their relations `discussion` and `post` are stable)
+### `FeedItem` (draft; `status` and its `STATUS_*` constants, `guid_hash`, `discussion_id`, `post_id` and their relations `discussion` and `post` are stable)
 
-Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash` (the `contentHash` last seen: when imported, then when published, then at each `FeedItemChanged`), `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `publish_after` (set when an extension deferred it, see `FeedItemScheduling`; kept after the publication), `created_at`.
+Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash` (the `contentHash` last seen: when imported, then when published, then at each change seen while published, even one refused by a filter), `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `publish_after` (set when an extension deferred it, see `FeedItemScheduling`; kept after the publication), `created_at`.
 
-- `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`, `STATUS_SKIPPED` (left out at the feed's first run, or skipped by an admin while pending).
-- `discussion_id` / `post_id` are what the publisher returned (see `PublishResult`). They are `null` before the publication, when the publisher returned none, and once the discussion or the post is deleted for good.
+- `status` is one of these constants (use them, not their values):
+  - `FeedItem::STATUS_PENDING`: stored, not published yet (being published, waiting for an admin, or deferred).
+  - `FeedItem::STATUS_PUBLISHED`: published. It stays so when its source changes, or when its discussion or post is deleted.
+  - `FeedItem::STATUS_FILTERED`: refused by `FeedItemFiltering`, the reason is in `error`.
+  - `FeedItem::STATUS_FAILED`: its import or publication failed, the message is in `error`.
+  - `FeedItem::STATUS_SKIPPED`: left out at the feed's first run, or skipped by an admin while pending. An admin can still publish it: it stays `skipped` until then.
+- `discussion_id` / `post_id` are what the publisher returned (see `PublishResult`). They are `null` before the publication, when the publisher returned none, and once the discussion or the post is deleted for good. On SQLite, a deleted one leaves its ID there: check the `discussion` / `post` relation, which is `null` on every database.
 - A unique index on `(feed_id, guid_hash)` guarantees an entry is imported at most once per feed.
 
 ## Events
@@ -284,14 +289,14 @@ Fired after a successful publication and after the item row was updated.
 
 It fires once per item, right after its publication and before the next item is published, for automatic and manual publishing. The discussion or post may still wait for approval. A listener that throws does not undo anything: the item stays `published`, the error goes to the error log (when `error_log` is on) and is counted as a failure of the run, and the event is not fired again.
 
-### `FeedItemChanged` (draft)
+### `FeedItemChanged` (stable)
 
 Fired when an item already **published** comes back in the feed with another `contentHash`: the source changed its title, content or summary. Feeder changes nothing on the forum: updating the post, replying, or doing nothing is up to the extension.
 
 - `Feed $feed`
-- `FeedItem $feedItem` (status `published`; `discussion_id` / `post_id` are `null` if the discussion or the post was deleted since)
+- `FeedItem $feedItem` (status `published`; its `discussion` / `post` relation is `null` if the discussion or the post was deleted since)
 - `FeedItemData $item`: the current content. The previous one is not stored.
-- `payload(): PublishPayload`: what Feeder would publish today for this item, with the feed's current options, after the `BeforePublish` listeners (called with `$isUpdate = true`). Nothing is published. It is built on the first call, then the same object is returned; without a call, `BeforePublish` is not fired.
+- `payload(): PublishPayload`: what Feeder would publish today for this item, with the feed's current options, after the `BeforePublish` listeners (called with `$isUpdate = true`, a `draft` property). Nothing is published. It is built on the first call, then the same object is returned; without a call, `BeforePublish` is not fired.
 
 When:
 
@@ -303,7 +308,7 @@ Guarantees:
 
 - One change is reported once: the new hash is stored **before** the event, even when no extension listens. Changes seen before an extension was enabled are not replayed.
 - A listener that throws stops the next listeners for this item, never the other items. The item stays `published`, the error goes to the error log (when `error_log` is on) and is counted as a failure of the run, and the event is **not** fired again until the source changes again.
-- The new content went through `FeedItemFiltering` first. When a filter refuses it, `FeedItemChanged` is not fired, and the refused content is not offered again until the source changes again.
+- The new content went through `FeedItemFiltering` first. When a filter refuses it, `FeedItemChanged` is not fired, and the refused content is not offered again until the source changes again. The same goes for a filter that throws, which is also counted as a failure of the run.
 - `FeedItemFetched`, `FeedItemScheduling` and `ItemPublished` are not fired, and `PublishingContext` is empty.
 
 In a listener:
