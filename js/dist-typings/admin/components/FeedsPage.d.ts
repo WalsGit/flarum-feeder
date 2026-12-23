@@ -37,6 +37,10 @@ export default class FeedsPage extends ExtensionPage {
      * The key of the selected tab: the feeds tab for its own views (`edit`, `items`) and for unknown tabs.
      */
     activeTab(tabs?: ItemList<FeederTab>): string;
+    /**
+     * Without Flarum's "Permissions" block when no permission is registered for Feeder: it would be empty.
+     */
+    sections(vnode: Mithril.VnodeDOM<any, this>): ItemList<Mithril.Children>;
     content(): JSX.Element;
     /**
      * The feeds tab: the list, or one feed's form (`?tab=edit`) or items (`?tab=items`).
