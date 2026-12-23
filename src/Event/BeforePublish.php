@@ -18,6 +18,7 @@ use Walsgit\Feeder\FeedItem;
 
 /**
  * Last chance to change what gets published: modify $payload in place.
+ * Also fired by FeedItemChanged::payload(), which publishes nothing: $isUpdate is then true.
  */
 class BeforePublish
 {
@@ -26,6 +27,7 @@ class BeforePublish
         public readonly FeedItem $feedItem,
         public readonly FeedItemData $item,
         public readonly PublishPayload $payload,
+        public readonly bool $isUpdate = false,
     ) {
     }
 }

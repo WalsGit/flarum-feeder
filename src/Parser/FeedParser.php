@@ -205,7 +205,8 @@ class FeedParser
             categories: array_values(array_unique($categories)),
             publishedAt: $this->date($this->read(fn () => $entry->getDateCreated())),
             updatedAt: $this->date($this->read(fn () => $entry->getDateModified())),
-            contentHash: hash('sha256', $title."\n".($content ?? $summary ?? '')),
+            // Both when the feed has both: excerpts are made from the summary.
+            contentHash: hash('sha256', implode("\n", [$title, $content ?? $summary ?? '', ...($content !== null && $summary !== null ? [$summary] : [])])),
             media: $this->media($entry, $content, $summary, $feedUrl),
         );
     }

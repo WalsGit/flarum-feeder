@@ -34,6 +34,7 @@ ChecksFeed::check()            (automatic feeds, if the publisher implements it)
   → Publisher::publish()        (inside PublishingContext)
   → store result (status published, or failed)
   → ItemPublished
+  → once all the items are done: for each published item whose content changed: FeedItemFiltering, then FeedItemChanged unless cancelled
 ```
 
 Only the first 500 entries of the document are read, at every run (feeds list the newest first): the others never reach the pipeline. A document that still holds more than 30,000 XML elements is refused (run error).
@@ -67,7 +68,7 @@ Normalized feed entry, independent of the parsing library.
 | `categories` | `string[]` | Feed categories. |
 | `publishedAt` | `?DateTimeImmutable` | |
 | `updatedAt` | `?DateTimeImmutable` | |
-| `contentHash` | `string` | sha256 of title + content, for update detection. |
+| `contentHash` | `string` | sha256 of the title, the content and the summary, for update detection (`FeedItemChanged`). The image, media, link, categories and dates do not count. |
 | `media` | `FeedItemMedia[]` | Every image, video, sound or other file found in the item (see below). Empty when there is none. |
 
 ### `Data\FeedItemMedia` (immutable, stable)
@@ -135,7 +136,7 @@ Events and publishers receive these Eloquent models. Read them freely; write onl
 
 ### `Feed` (stable; its relations, except `user` and `items()`, are draft)
 
-Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them), `currentItems()` (without the hidden ones, see `gone_at`) and `createdDiscussions()` (the discussions whose first post is an item's post; one row per item, so use distinct IDs).
+Table `walsgit_feeder_feeds`. Main attributes: `url`, `title`, `user_id` (the author, `user` relation; `null` = the default author), `tag_ids` (`int[]`), `publisher`, `is_enabled`, `full_content` (`false` = excerpt + source link), `use_item_date` (`false` = discussions dated when created), `future_items_only` and `initial_items` (first run, see the pipeline), `auto_publish` (`false` = manual publishing, see the pipeline), `interval_minutes` (`null` = global default), `settings` (see below). Relations `items()` (all of them), `currentItems()` (without the hidden ones, see `gone_at`) and `createdDiscussions()` (the discussions whose first post is an item's post; one row per item, so use distinct IDs: `$feed->createdDiscussions()->distinct()->pluck('discussions.id')`).
 
 - `setting(string $key, mixed $default = null): mixed` reads a namespaced setting with dot notation.
 - `setSetting(string $key, mixed $value): static` writes one; call `save()` to persist (not in a `FeedSaving` listener: the feed is saved right after it).
@@ -161,11 +162,12 @@ $feed->save();
 
 `intervalMinutes(Feed $feed): int` returns the feed's fetch interval in minutes: its `interval_minutes`, else the `walsgit-feeder.default_interval_minutes` setting; a value of 0 or less means 60, and the result is never less than 5 (the scheduler's pace). Get the service from the container (constructor injection).
 
-### `FeedItem` (draft; `guid_hash` is stable)
+### `FeedItem` (draft; `guid_hash`, `discussion_id`, `post_id` and their relations `discussion` and `post` are stable)
 
-Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash`, `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `publish_after` (set when an extension deferred it, see `FeedItemScheduling`; kept after the publication), `created_at`.
+Table `walsgit_feeder_items`, one row per imported entry. Main attributes: `feed_id` (`feed` relation), `guid`, `guid_hash`, `url`, `title`, `status`, `discussion_id` / `post_id` (`discussion` / `post` relations), `content_hash` (the `contentHash` last seen: when imported, then when published, then at each `FeedItemChanged`), `error`, `source_published_at`, `gone_at` (set while an unpublished item is no longer in the feed, see the pipeline), `publish_after` (set when an extension deferred it, see `FeedItemScheduling`; kept after the publication), `created_at`.
 
 - `status` is one of the constants `FeedItem::STATUS_PENDING`, `STATUS_FILTERED`, `STATUS_PUBLISHED`, `STATUS_FAILED`, `STATUS_SKIPPED` (left out at the feed's first run, or skipped by an admin while pending).
+- `discussion_id` / `post_id` are what the publisher returned (see `PublishResult`). They are `null` before the publication, when the publisher returned none, and once the discussion or the post is deleted for good.
 - A unique index on `(feed_id, guid_hash)` guarantees an entry is imported at most once per feed.
 
 ## Events
@@ -195,6 +197,8 @@ Decide whether the item is imported.
 Several listeners may run; the first `cancel()` wins and later listeners still see `isCancelled()`.
 
 For a manual feed it fires twice for a published item: when the item is fetched, then again when an admin publishes it (with the content read at that moment). Listeners must give the same answer for the same content.
+
+It also fires when the source changes an item already **published**, before `FeedItemChanged`, with the new content. `cancel()` then only prevents `FeedItemChanged`: the item stays `published`, the reason is not stored and nothing changes on the forum. A listener that lets every stored item through (to respect an admin's choice, for example) must still check the published ones, or it lets refused content reach the forum through an update.
 
 The item row is stored right after this event, so an item that fails later is never fetched again either (status `failed`, with its error).
 
@@ -263,9 +267,10 @@ At most N items per run of a feed: `if ($event->runCount >= N) $event->defer(Car
 Last chance to change what gets published.
 
 - `Feed $feed`
-- `FeedItem $feedItem` (stored row, status `pending`)
+- `FeedItem $feedItem` (stored row, not published yet; status `published` when `$isUpdate` is `true`)
 - `FeedItemData $item`
 - `PublishPayload $payload`: modify it in place (title, content, tags, meta).
+- `bool $isUpdate` (draft): `true` when nothing is about to be published: an extension asked for the current payload of an item already published, with `FeedItemChanged::payload()`. Most listeners apply the same changes in both cases and can ignore it; those that count or reserve something must check it.
 
 For a manual feed, it fires when an admin publishes the item, in that request, possibly long after the item was fetched.
 
@@ -276,6 +281,75 @@ Fired after a successful publication and after the item row was updated.
 - `Feed $feed`
 - `FeedItem $feedItem` (status `published`, `discussion_id` / `post_id` set)
 - `PublishResult $result`
+
+It fires once per item, right after its publication and before the next item is published, for automatic and manual publishing. The discussion or post may still wait for approval. A listener that throws does not undo anything: the item stays `published`, the error goes to the error log (when `error_log` is on) and is counted as a failure of the run, and the event is not fired again.
+
+### `FeedItemChanged` (draft)
+
+Fired when an item already **published** comes back in the feed with another `contentHash`: the source changed its title, content or summary. Feeder changes nothing on the forum: updating the post, replying, or doing nothing is up to the extension.
+
+- `Feed $feed`
+- `FeedItem $feedItem` (status `published`; `discussion_id` / `post_id` are `null` if the discussion or the post was deleted since)
+- `FeedItemData $item`: the current content. The previous one is not stored.
+- `payload(): PublishPayload`: what Feeder would publish today for this item, with the feed's current options, after the `BeforePublish` listeners (called with `$isUpdate = true`). Nothing is published. It is built on the first call, then the same object is returned; without a call, `BeforePublish` is not fired.
+
+When:
+
+- During a feed run, automatic or manual feed, after the new items. Never by `publish-pending` (the next run sees the change), and not when the feed answers 304.
+- Only for the items the feed still lists, however old. An item that left the feed and comes back changed is reported then.
+- `pending`, `skipped`, `failed` and `filtered` items are never reported. A pending item is published with its content of that moment, which becomes the reference.
+
+Guarantees:
+
+- One change is reported once: the new hash is stored **before** the event, even when no extension listens. Changes seen before an extension was enabled are not replayed.
+- A listener that throws stops the next listeners for this item, never the other items. The item stays `published`, the error goes to the error log (when `error_log` is on) and is counted as a failure of the run, and the event is **not** fired again until the source changes again.
+- The new content went through `FeedItemFiltering` first. When a filter refuses it, `FeedItemChanged` is not fired, and the refused content is not offered again until the source changes again.
+- `FeedItemFetched`, `FeedItemScheduling` and `ItemPublished` are not fired, and `PublishingContext` is empty.
+
+In a listener:
+
+- Compare what you would write with what is there, and stop when it is the same: the change may be outside the excerpt. Some feeds also change at every read (a date, a tracking parameter): let the admin turn your feature off for them.
+- `payload()` holds what goes to the publisher, not what the publisher adds itself. When `content` is equal to `title`, it is plain text to escape (see `PublishPayload`).
+- Ignore `payload()->date`: it is the date for a new publication.
+- The feed's author may not be allowed to edit the post any more (Flarum's `allow_post_editing` setting).
+- Do not edit posts with a `PATCH` request through `Flarum\Api\Client`: Flarum allows one post or edit per author every 10 seconds there, so the next changed items of the run would be refused.
+
+Example: rewrite the published post.
+
+```php
+use Flarum\Post\CommentPost;
+use Illuminate\Contracts\Events\Dispatcher;
+use Walsgit\Feeder\Event\FeedItemChanged;
+
+class UpdatePublishedPost
+{
+    public function __construct(private Dispatcher $events)
+    {
+    }
+
+    public function handle(FeedItemChanged $event): void
+    {
+        $post = $event->feedItem->post;
+
+        if (! $event->feed->setting('acme.update_posts') || ! $post instanceof CommentPost) {
+            return; // not wanted for this feed, or the post was deleted
+        }
+
+        $payload = $event->payload();
+
+        if ($post->content === $payload->content || ! $payload->actor->can('edit', $post)) {
+            return;
+        }
+
+        $post->revise($payload->content, $payload->actor)->save();
+
+        // Flarum's own listeners (mentions, notifications...) react to the Revised event.
+        foreach ($post->releaseEvents() as $revised) {
+            $this->events->dispatch($revised);
+        }
+    }
+}
+```
 
 ### `FeedSaving` (stable)
 
@@ -595,6 +669,5 @@ Needed by premium features. Each one is added here and in the free extension **b
 
 | Hook | For | Idea |
 |---|---|---|
-| `FeedItemChanged` | Lifecycle: update the discussion when the source changes | Fired when a known `guid_hash` comes back with a new `contentHash`. |
 | `FeedRequesting` (mutable request options) | Authenticated feeds (basic auth, headers), presets | Add headers/credentials; the SSRF checks still apply. |
 | `FeedIngestor` service | WebSub push, OPML import | Public entry point to push parsed items into the pipeline without a fetch. |

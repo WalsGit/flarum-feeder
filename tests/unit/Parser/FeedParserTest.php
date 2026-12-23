@@ -219,6 +219,20 @@ class FeedParserTest extends TestCase
         $this->assertSame($first->contentHash, $this->parse('rss2.xml')[0]->contentHash);
     }
 
+    public function test_the_content_hash_changes_with_the_summary_alone(): void
+    {
+        $xml = (string) file_get_contents(__DIR__.'/../../fixtures/feeds/rss2.xml');
+        $changed = str_replace('Short &lt;em&gt;summary', 'New &lt;em&gt;summary', $xml);
+        $parser = new FeedParser();
+
+        $before = $parser->parse($xml, 'https://example.com/feed.xml');
+        $after = $parser->parse($changed, 'https://example.com/feed.xml');
+
+        $this->assertSame($before[0]->contentHtml, $after[0]->contentHtml);
+        $this->assertNotSame($before[0]->contentHash, $after[0]->contentHash);
+        $this->assertSame($before[1]->contentHash, $after[1]->contentHash);
+    }
+
     public function test_long_titles_are_capped(): void
     {
         $xml = '<?xml version="1.0"?><rss version="2.0"><channel><title>t</title><link>https://example.com/</link><description>d</description>'

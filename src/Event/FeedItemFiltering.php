@@ -17,6 +17,7 @@ use Walsgit\Feeder\Feed;
 /**
  * Decide whether a new item is imported. A cancelled item is stored as `filtered`
  * with the reason, so it is never fetched again. The first cancel() wins.
+ * Also fired for the new content of a published item: cancelling only prevents FeedItemChanged.
  */
 class FeedItemFiltering
 {

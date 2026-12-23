@@ -15,6 +15,7 @@ use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Extend;
 use Flarum\Foundation\Paths;
+use Flarum\Post\CommentPost;
 use Flarum\Post\Event\Saving as PostSaving;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
@@ -24,8 +25,10 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Contracts\Events\Dispatcher;
 use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Event\BeforePublish;
+use Walsgit\Feeder\Event\FeedItemChanged;
 use Walsgit\Feeder\Event\FeedItemFiltering;
 use Walsgit\Feeder\Event\FeedItemScheduling;
 use Walsgit\Feeder\Extend\Feeder;
@@ -910,5 +913,187 @@ class FeedProcessorTest extends TestCase
         $this->processor([$this->rss()])->publishPending($feed);
         $this->assertSame([], $seen);
         $this->assertSame(3, Discussion::query()->count());
+    }
+
+    /**
+     * The fixture feed with another summary for its first item (what the excerpt is made from).
+     */
+    private function rssChanged(string $summary = 'Corrected summary'): Response
+    {
+        return new Response(200, [], str_replace('Short &lt;em&gt;summary&lt;/em&gt;', $summary, (string) $this->rss()->getBody()));
+    }
+
+    /**
+     * @param list<FeedItemChanged> $seen
+     */
+    private function recordChanges(array &$seen): void
+    {
+        $this->extend((new Extend\Event())->listen(FeedItemChanged::class, function (FeedItemChanged $event) use (&$seen) {
+            $seen[] = $event;
+        }));
+    }
+
+    public function test_a_changed_item_is_reported_once_and_nothing_is_changed_on_the_forum(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $feed = $this->feed();
+        $this->processor([$this->rss()])->process($feed);
+        $posts = CommentPost::query()->orderBy('id')->get()->pluck('content', 'id')->all();
+
+        $processor = $this->processor([$this->rss(), $this->rssChanged(), $this->rssChanged()]);
+        $processor->process($feed, true);
+        $this->assertSame([], $seen, 'Nothing changed yet.');
+
+        $result = $processor->process($feed, true);
+        $processor->process($feed, true);
+
+        $this->assertCount(1, $seen);
+        $this->assertSame('urn:example:1', $seen[0]->item->guid);
+        $this->assertSame($seen[0]->item->contentHash, $seen[0]->feedItem->refresh()->content_hash);
+        $this->assertNotNull($seen[0]->feedItem->discussion_id);
+        $this->assertNotNull($seen[0]->feedItem->post_id);
+        $this->assertSame(0, $result->published + $result->failed);
+        $this->assertSame($posts, CommentPost::query()->orderBy('id')->get()->pluck('content', 'id')->all());
+    }
+
+    public function test_the_payload_of_a_changed_item_goes_through_before_publish_on_demand(): void
+    {
+        $seen = [];
+        $updates = [];
+        $this->recordChanges($seen);
+        $this->extend((new Extend\Event())->listen(BeforePublish::class, function (BeforePublish $event) use (&$updates) {
+            $event->payload->title = '[News] '.$event->payload->title;
+            $updates[] = $event->isUpdate;
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged()]);
+        $processor->process($feed);
+        $this->assertSame([false, false, false], $updates);
+
+        $processor->process($feed, true);
+        $this->assertCount(3, $updates, 'Not built until a listener asks for it.');
+
+        $payload = $seen[0]->payload();
+        $this->assertSame([false, false, false, true], $updates);
+        $this->assertStringStartsWith('[News] First', $payload->title);
+        $this->assertStringContainsString('Corrected summary', $payload->content);
+        $this->assertSame([1], $payload->tagIds);
+        $this->assertSame(2, $payload->actor->id);
+        $this->assertSame($payload, $seen[0]->payload());
+        $this->assertCount(4, $updates);
+        $this->assertSame(3, Discussion::query()->count());
+    }
+
+    public function test_a_listener_can_update_the_published_post(): void
+    {
+        $this->setting('allow_post_editing', '-1');
+        // The example of docs/EXTENSION-API.md.
+        $this->extend((new Extend\Event())->listen(FeedItemChanged::class, function (FeedItemChanged $event) {
+            $post = $event->feedItem->post;
+            $payload = $event->payload();
+
+            if (! $post instanceof CommentPost || $post->content === $payload->content || ! $payload->actor->can('edit', $post)) {
+                return;
+            }
+
+            $post->revise($payload->content, $payload->actor)->save();
+
+            foreach ($post->releaseEvents() as $revised) {
+                $this->app()->getContainer()->make(Dispatcher::class)->dispatch($revised);
+            }
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged()]);
+        $processor->process($feed);
+
+        $result = $processor->process($feed, true);
+
+        $this->assertSame(0, $result->failed);
+        $post = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail()->post;
+        $this->assertInstanceOf(CommentPost::class, $post);
+        $this->assertStringContainsString('Corrected summary', $post->content);
+        $this->assertSame(2, $post->edited_user_id);
+    }
+
+    public function test_a_failing_listener_leaves_the_item_published_and_is_not_called_again(): void
+    {
+        $calls = 0;
+        $this->extend((new Extend\Event())->listen(FeedItemChanged::class, function () use (&$calls) {
+            $calls++;
+
+            throw new \RuntimeException('cannot update');
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged(), $this->rssChanged()]);
+        $processor->process($feed);
+
+        $result = $processor->process($feed, true);
+        $this->assertSame(1, $result->failed);
+        $this->assertNull($result->error);
+        $this->assertSame(3, FeedItem::query()->where('status', FeedItem::STATUS_PUBLISHED)->count());
+
+        $this->assertSame(0, $processor->process($feed, true)->failed);
+        $this->assertSame(1, $calls);
+    }
+
+    public function test_a_change_refused_by_a_filter_is_not_reported(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $this->extend((new Extend\Event())->listen(FeedItemFiltering::class, function (FeedItemFiltering $event) {
+            if (str_contains((string) $event->item->summaryHtml, 'Spam')) {
+                $event->cancel('Spam.');
+            }
+        }));
+        $feed = $this->feed();
+        $processor = $this->processor([$this->rss(), $this->rssChanged('Spam'), $this->rssChanged()]);
+        $processor->process($feed);
+
+        $result = $processor->process($feed, true);
+        $this->assertSame([], $seen);
+        $this->assertSame(0, $result->filtered + $result->failed);
+        $feedItem = FeedItem::query()->where('guid', 'urn:example:1')->firstOrFail();
+        $this->assertSame(FeedItem::STATUS_PUBLISHED, $feedItem->status);
+        $this->assertNull($feedItem->error);
+
+        $processor->process($feed, true);
+        $this->assertCount(1, $seen, 'The next accepted change is reported.');
+    }
+
+    public function test_only_published_items_are_reported_with_the_content_they_were_published_with(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $feed = $this->feed(['auto_publish' => false]);
+        $processor = $this->processor([$this->rss(), $this->rssChanged(), $this->rssChanged(), $this->rssChanged(), $this->rssChanged('Again')]);
+        $processor->process($feed);
+
+        $processor->process($feed, true);
+        $this->assertSame([], $seen, 'Pending items are not reported.');
+
+        // Published with the changed content: that content is not a change for the next run.
+        $processor->publishPending($feed);
+        $processor->process($feed, true);
+        $this->assertSame([], $seen);
+
+        // Manual feeds report their changes too.
+        $processor->process($feed, true);
+        $this->assertCount(1, $seen);
+    }
+
+    public function test_a_guid_listed_twice_is_not_reported_at_every_run(): void
+    {
+        $seen = [];
+        $this->recordChanges($seen);
+        $body = (string) $this->rss()->getBody();
+        $twice = str_replace('</channel>', '<item><title>Other</title><guid>urn:example:1</guid></item></channel>', $body);
+        $feed = $this->feed();
+        $processor = $this->processor([new Response(200, [], $twice), new Response(200, [], $twice)]);
+
+        $processor->process($feed);
+        $processor->process($feed, true);
+
+        $this->assertSame([], $seen);
     }
 }
