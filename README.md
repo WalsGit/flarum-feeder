@@ -27,7 +27,7 @@ A [Flarum](https://flarum.org) extension. Import RSS and Atom feeds into your Fl
 
 ## 📋 Requirements
 
-- Flarum 2.x and PHP 8.3+, with the `curl` extension.
+- Flarum 2.1+ and PHP 8.3+, with the `curl` extension.
 - Flarum's scheduler, which needs a cron job on the server (see Scheduler section below).
 - Optional: [Tags](https://github.com/flarum/tags), to give tags to the discussions of each feed.
 
