@@ -24,6 +24,7 @@ use Walsgit\Feeder\Content\ContentConverter;
 use Walsgit\Feeder\Data\FeedItemData;
 use Walsgit\Feeder\Data\PublishPayload;
 use Walsgit\Feeder\Event\BeforePublish;
+use Walsgit\Feeder\Event\FeedItemChanged;
 use Walsgit\Feeder\Event\FeedItemFetched;
 use Walsgit\Feeder\Event\FeedItemFiltering;
 use Walsgit\Feeder\Event\FeedItemScheduling;
@@ -40,7 +41,7 @@ use Walsgit\Feeder\Publisher\PublishingContext;
 
 /**
  * Runs one feed through the pipeline described in docs/EXTENSION-API.md:
- * fetch → parse → skip known items → events → store → schedule → build payload → publish.
+ * fetch → parse → skip known items → events → store → schedule → build payload → publish → report changed items.
  *
  * A failing item never stops the others; a failing feed is recorded on the feed row.
  */
@@ -128,6 +129,8 @@ class FeedProcessor
             foreach (array_slice($new, 0, $max) as $item) {
                 $this->processItem($feed, $item, $result, $actor);
             }
+
+            $this->reportChangedItems($feed, $items, $actor, $result);
 
             // With items left over, keep the old validators: a 304 next time would hide them.
             if ($result->remaining === 0) {
@@ -295,6 +298,54 @@ class FeedProcessor
     }
 
     /**
+     * Fires FeedItemChanged for the published items whose content is not the one last seen.
+     *
+     * @param list<FeedItemData> $items as listed by the feed
+     */
+    private function reportChangedItems(Feed $feed, array $items, User $actor, FeedRunResult $result): void
+    {
+        $published = $feed->items()
+            ->where('status', FeedItem::STATUS_PUBLISHED)
+            ->whereIn('guid_hash', array_map(fn (FeedItemData $item) => $item->guidHash, $items))
+            ->get()
+            ->keyBy('guid_hash');
+
+        foreach ($items as $item) {
+            // pull(): when a feed lists a guid twice, only the first one counts, as in newItems().
+            $feedItem = $published->pull($item->guidHash);
+
+            if ($feedItem === null || $feedItem->content_hash === $item->contentHash) {
+                continue;
+            }
+
+            try {
+                // Saved first, and only over the hash read above: one change is reported once, even with
+                // two runs at the same time or a listener that throws.
+                $claimed = FeedItem::query()
+                    ->whereKey($feedItem->id)
+                    ->where('content_hash', $feedItem->content_hash)
+                    ->update(['content_hash' => $item->contentHash]);
+
+                if ($claimed === 0) {
+                    continue;
+                }
+
+                $feedItem->content_hash = $item->contentHash;
+                $feedItem->syncOriginalAttribute('content_hash');
+
+                $this->events->dispatch(new FeedItemChanged($feed, $feedItem, $item, function () use ($feed, $feedItem, $item, $actor) {
+                    $payload = $this->payload($feed, $item, $actor, $feed->use_item_date);
+                    $this->events->dispatch(new BeforePublish($feed, $feedItem, $item, $payload, isUpdate: true));
+
+                    return $payload;
+                }));
+            } catch (Throwable $e) {
+                $this->fail($feed, $item, $feedItem, $e, $result);
+            }
+        }
+    }
+
+    /**
      * Automatic publishing: extensions may defer the item (FeedItemScheduling). A deferred item stays
      * pending with its `publish_after` date, and is published by the first run after it.
      *
@@ -416,6 +467,7 @@ class FeedProcessor
             $feedItem->status = FeedItem::STATUS_PUBLISHED;
             $feedItem->discussion_id = $published->discussionId;
             $feedItem->post_id = $published->postId;
+            $feedItem->content_hash = $item->contentHash; // may have changed since the item was stored
             $feedItem->error = null;
             $feedItem->save();
             $result->published++;
