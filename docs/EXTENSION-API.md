@@ -563,9 +563,29 @@ extend(EditFeedPage.prototype, 'fields', function (items) {
 - Values an extension can read, **read-only** (do not write to them, even though some are streams):
   - `publisher(): string`: the key of the publisher currently selected in the form, even if not saved yet. `fields()` runs again on every render, so a field can depend on it: `if (this.publisher() === 'my-publisher') items.add(...)`.
   - `feedTitle(): string`: the title currently typed, untrimmed (`''` when empty).
+  - `effectiveAuthor(): User | null`: the member who will publish with the form's current values, even if not saved yet: the author chosen in the form, else the default author (settings), else the main admin (same rule as `FeedAuthor::for()`). See [The author who will publish](#the-author-who-will-publish).
   - `feed: Feed`: the edited feed, with its last saved values. `feed.exists` is `false` for a new feed. After a new feed is saved, `feed` is another instance: do not keep the reference either.
 - Only `settings` is read again after a save. If a `FeedSaving` listener changes another attribute, such as the title or the publisher, the open form keeps the admin's value and sends it back on the next save.
 - The publisher select lists every registered publisher (labels from the locale key `<extension-id>.admin.publishers.<key>`). The option completes the field label "Publish feed items as", so write it in lower case: "a new discussion".
+
+### The author who will publish
+
+`effectiveAuthor()` lets an extension show a warning that depends on the member's groups:
+
+```ts
+extend(EditFeedPage.prototype, 'fields', function (items) {
+  const author = this.effectiveAuthor();
+
+  if (author && !(author.groups() || []).some((group) => group?.id() === '1')) {
+    items.add('my-warning', <Alert type="warning" dismissible={false}>...</Alert>, 79);
+  }
+});
+```
+
+- It returns `null` until the member **and their groups** are loaded, or if they cannot be loaded. The form redraws once they are: call it on every render, do not keep the result.
+- When it returns a member, `groups()` is always an array, empty for a member without groups (Flarum types it as possibly `false`, hence the `|| []`).
+- `groups()` does not hold Flarum's implicit "Member" group (ID `3`), which every member with a confirmed email has: add it yourself when you compare the groups with permissions. A member whose email is not confirmed only has the rights of a guest, whatever their groups.
+- It is only a hint for the admin: the default author may change after the feed is saved. Check permissions on the server when you act.
 
 ### Core fields
 
@@ -662,6 +682,31 @@ A tab added with the default priority (0) sits between them.
 
 - `edit` and `items` are reserved keys: they are views of the `feeds` tab (`?tab=edit` for a new feed, `?tab=edit&feed=ID` for a feed's form, `?tab=items&feed=ID` for its items), and keep that tab selected. Do not add tabs with these keys.
 - Do not remove the `feeds` tab: it is the page's fallback.
+
+### Adding settings to the `settings` tab
+
+The `settings` tab shows the settings registered for `walsgit-feeder` with Flarum's own `Admin` extender, so another extension adds its global settings there from its `extend.ts`:
+
+```ts
+import app from 'flarum/admin/app';
+import Extend from 'flarum/common/extenders';
+
+export default [
+  new Extend.Admin('walsgit-feeder').setting(
+    () => ({
+      setting: 'acme-templates.enabled',
+      type: 'boolean',
+      label: app.translator.trans('acme-templates.admin.settings.enabled_label'),
+    }),
+    -10
+  ),
+];
+```
+
+- The order in which the extensions are loaded does not matter. The tab's save button saves these settings with the others.
+- Prefix the setting's key with your own extension's ID, and set its default value on the server with `Extend\Settings`: without one, the save button is active as soon as the tab opens.
+- Feeder's settings use priority 100 (default author) and 0 (the others): use a negative priority to come after them.
+- Only adding settings is part of the contract. Feeder's own settings are not: do not replace, move or remove them.
 
 ## Planned hooks (not implemented yet)
 
