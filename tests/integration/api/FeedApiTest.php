@@ -168,6 +168,49 @@ class FeedApiTest extends TestCase
         $this->assertNull(Feed::query()->latest('id')->firstOrFail()->user_id);
     }
 
+    public function test_a_feed_created_with_its_url_only_gets_the_defaults(): void
+    {
+        $response = $this->sendFeed('POST', '/api/walsgit-feeder-feeds', ['url' => 'https://example.com/rss']);
+
+        $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+
+        $feed = Feed::query()->latest('id')->firstOrFail();
+        $this->assertNull($feed->title);
+        $this->assertNull($feed->tag_ids);
+        $this->assertSame('discussion', $feed->publisher);
+        $this->assertTrue($feed->is_enabled);
+        $this->assertTrue($feed->auto_publish);
+        $this->assertTrue($feed->future_items_only);
+        $this->assertNull($feed->settings);
+        $this->assertFalse($feed->full_content);
+        $this->assertFalse($feed->use_item_date);
+        $this->assertSame(5, $feed->initial_items);
+        $this->assertNull($feed->interval_minutes);
+        $this->assertNull($feed->user_id);
+    }
+
+    public function test_the_list_returns_every_feed(): void
+    {
+        $this->app();
+        Feed::query()->insert(array_map(
+            fn (int $i) => ['url' => "https://example.com/$i", 'is_enabled' => $i % 2 === 0],
+            range(1, 60),
+        ));
+
+        $response = $this->send($this->request('GET', '/api/walsgit-feeder-feeds', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertCount(61, json_decode((string) $response->getBody(), true)['data']);
+    }
+
+    public function test_two_feeds_can_have_the_same_url(): void
+    {
+        $response = $this->sendFeed('POST', '/api/walsgit-feeder-feeds', ['url' => self::FEED_URL]);
+
+        $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $this->assertSame(2, Feed::query()->where('url', self::FEED_URL)->count());
+    }
+
     public function test_update_keeps_the_settings_of_other_namespaces(): void
     {
         $response = $this->sendFeed('PATCH', '/api/walsgit-feeder-feeds/1', [

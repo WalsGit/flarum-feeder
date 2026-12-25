@@ -536,16 +536,38 @@ The validator implements `Settings\SettingsValidator`: `validate(array $settings
 
 The `settings` attribute is exposed on the feed API resource, which is admin-only. On save, each namespace sent replaces the stored one after validation; namespaces not sent are kept.
 
-## Admin API (draft)
+## Admin API (draft; listing and creating feeds are stable)
 
-JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint:
+JSON:API resource `walsgit-feeder-feeds` (`/api/walsgit-feeder-feeds`), **admins only** for every endpoint (403 otherwise).
 
-- `GET` list / `GET /{id}`, `POST` create, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, with all their replies, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed). A discussion is created by the feed when its first post is the post of one of the feed's items (`discussions.first_post_id` = the item's `post_id`, see `PublishResult`). Discussions where the feed only replied are always kept, with the feed's replies.
+### Listing and creating feeds (stable)
+
+- `GET /api/walsgit-feeder-feeds` returns **every** feed, disabled ones included, in one response: the list is not paginated unless the request asks for a page (`page[...]` parameters). Stable attributes to read: `url` and `title` (`null` when the feed has none).
+- `POST /api/walsgit-feeder-feeds` creates one feed and returns it (201). Only `url` is required. Stable attributes to write:
+
+| Attribute | Value | Default |
+|---|---|---|
+| `url` | `http` or `https` address, 2048 characters at most | (required) |
+| `title` | 255 characters at most, or `null` | `null` |
+| `tagIds` | List of tag IDs, or `null`. They must exist if `flarum/tags` is enabled; without it they are kept but not used | No tags |
+| `publisher` | A registered key | `discussion` |
+| `isEnabled` | Boolean | `true` |
+| `autoPublish` | Boolean, `false` = manual publishing | `true` |
+| `futureItemsOnly` | Boolean, see the first run in the pipeline | `true` |
+| `settings` | Object keyed by namespace, see Feed settings | Empty |
+
+- A feed created without the other attributes gets these defaults, stable too: `fullContent` `false` (excerpt and source link), `useItemDate` `false`, `initialItems` `5` (not used while `futureItemsOnly` is on), `intervalMinutes` `null` (the global default), and no author (the default author publishes).
+- **Two feeds may have the same `url`:** the API does not refuse it. Compare with the list first if you do not want duplicates.
+- A refused feed (invalid attribute, `SettingsValidator`, `FeedSaving` listener) is a 422 with the reasons in `errors[].detail`, and the feed is not written.
+
+### Other endpoints and attributes (draft)
+
+- `GET /{id}`, `PATCH /{id}` update, `DELETE /{id}` (the discussions the feed created are kept; with `?deleteDiscussions=1` they are deleted for good first, with all their replies, one by one through the discussion resource's delete action as the admin (permission check, `Deleting` / `Deleted` events), then the feed). A discussion is created by the feed when its first post is the post of one of the feed's items (`discussions.first_post_id` = the item's `post_id`, see `PublishResult`). Discussions where the feed only replied are always kept, with the feed's replies.
 - `POST /{id}/fetch`: runs the feed now in the request (ignores its schedule and HTTP cache), with a lock so two runs of the same feed cannot overlap; returns the updated feed. Refused (422) for a disabled feed.
 - `POST /{id}/retry-failed`: runs the feed like `fetch` and, once it is read, forgets its failed items: the ones still in the feed are imported again. When the run is refused or the feed cannot be read, they are kept. With `?itemId=ID`, only that failed item is forgotten (422 if it is not a failed item of this feed); the run still imports the feed's other new items. Failed items are never retried automatically.
 - `POST /{id}/publish-pending`: manual publishing. Reads the feed again and publishes its pending items still in it, or only `?itemId=ID` (a pending or skipped item); returns the feed. `?useItemDate=1` dates the discussions with the items' dates (else now). Items no longer in the feed keep their status and are hidden (`run.gone` tells how many). 422 if the publisher refuses the run (`ChecksFeed`), if the feed cannot be read or if it is disabled.
 - `POST /{id}/skip-pending`: marks the feed's pending items `skipped`, or only `?itemId=ID` (422 if it is not a pending item of this feed). A skipped item is only published if an admin publishes it on its own.
-- Writable attributes: `url` (http/https), `title`, `tagIds`, `publisher` (a registered key), `isEnabled` (setting it back to `true` resets `errorCount`, `lastError` and the next fetch time), `fullContent`, `useItemDate`, `autoPublish`, `futureItemsOnly`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default), `settings`. Relationship `user` (the author, optional: `null` = the default author).
+- Writable attributes, besides those above: `fullContent`, `useItemDate`, `initialItems` (0 to 100), `intervalMinutes` (5 to 10080, `null` = default). Relationship `user` (the author, optional: `null` = the default author). On `PATCH`, setting `isEnabled` back to `true` resets `errorCount`, `lastError` and the next fetch time.
 - Read-only: `lastFetchedAt`, `nextFetchAt`, `lastError`, `errorCount`, `itemCount`, `failedItemCount`, `publishedItemCount`, `pendingItemCount`, `discussionCount` (discussions created by the feed that still exist, same rule as `DELETE`: each one counted once, those where the feed only replied left out), `createdAt`, `run` (what the run just did: `published`, `pending`, `deferred`, `failed`, `filtered` and `gone` counts; `null` except in the responses of `fetch`, `retry-failed` and `publish-pending`). Hidden items (`gone_at`) are not counted.
 - Relationship `latestItems` (read-only, includable): the last 50 imported items that are not hidden, type `walsgit-feeder-items` (`title`, `url`, `status`, `error`, `sourcePublishedAt`, `publishAfter`, `createdAt`, relationship `discussion`). Items have no endpoint of their own: request them with `GET /{id}?include=latestItems.discussion`.
 
@@ -722,4 +744,4 @@ Needed by premium features. Each one is added here and in the free extension **b
 | Hook | For | Idea |
 |---|---|---|
 | `FeedRequesting` (mutable request options) | Authenticated feeds (basic auth, headers), presets | Add headers/credentials; the SSRF checks still apply. |
-| `FeedIngestor` service | WebSub push, OPML import | Public entry point to push parsed items into the pipeline without a fetch. |
+| `FeedIngestor` service | WebSub push | Public entry point to push parsed items into the pipeline without a fetch. |
